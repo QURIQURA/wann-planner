@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Plus } from "lucide-react";
 import type { WidgetContext } from "@/lib/widget-context";
 import { EventEditor, emptyEventForm } from "./EventsPanel";
+import { QuickCaptureBox } from "@/components/thoughts/bits";
 
 /**
  * Dashboard = execution. Quick Add is the entire "create" surface here — full
@@ -17,6 +18,7 @@ export function QuickAdd({ ctx }: { ctx: WidgetContext }) {
     <section className="card-flat p-4 space-y-2">
       <p className="label-caps mb-1">Quick Add</p>
       <QuickAddEvent ctx={ctx} />
+      <QuickAddThought />
     </section>
   );
 }
@@ -54,5 +56,35 @@ function QuickAddEvent({ ctx }: { ctx: WidgetContext }) {
       }}
       onCancel={() => { setOpen(false); setForm(emptyEventForm()); }}
     />
+  );
+}
+
+/** + THOUGHT — Thought Library Quick Capture: saves straight to its Inbox
+ * (no title/type needed) without leaving the Dashboard. */
+function QuickAddThought() {
+  const [open, setOpen] = useState(false);
+  if (!open) {
+    return (
+      <button
+        onClick={() => setOpen(true)}
+        className="w-full flex items-center gap-2 border border-dashed border-border px-3 py-2 text-sm text-muted-foreground hover:text-foreground hover:border-foreground"
+      >
+        <Plus size={13} /> THOUGHT
+      </button>
+    );
+  }
+  return (
+    <div className="border border-border p-3 space-y-1">
+      <div className="flex items-center justify-between">
+        <span className="label-caps text-muted-foreground">Thought → Inbox</span>
+        <button
+          onClick={() => setOpen(false)}
+          className="label-caps text-xs text-muted-foreground hover:text-foreground"
+        >
+          Close
+        </button>
+      </div>
+      <QuickCaptureBox autoFocus compact />
+    </div>
   );
 }

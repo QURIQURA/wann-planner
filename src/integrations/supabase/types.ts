@@ -20,6 +20,54 @@ export type Database = {
         Update: { user_id?: string; key?: string; label?: string; active?: boolean; launch_date?: string | null; sort_order?: number; updated_at?: string }
         Relationships: []
       }
+      thought_notes: {
+        Row: { id: string; user_id: string; title: string; content: string; note_type: string | null; pinned: boolean; archived: boolean; last_opened_at: string | null; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      thought_themes: {
+        Row: { id: string; user_id: string; name: string; description: string; parent_id: string | null; representative_note_id: string | null; sort_order: number; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id?: string; name: string; description?: string; parent_id?: string | null; representative_note_id?: string | null; sort_order?: number; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; name?: string; description?: string; parent_id?: string | null; representative_note_id?: string | null; sort_order?: number; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      thought_note_themes: {
+        Row: { user_id: string; note_id: string; theme_id: string; created_at: string }
+        Insert: { user_id?: string; note_id: string; theme_id: string; created_at?: string }
+        Update: { user_id?: string; note_id?: string; theme_id?: string; created_at?: string }
+        Relationships: []
+      }
+      thought_tags: {
+        Row: { id: string; user_id: string; name: string; created_at: string }
+        Insert: { id?: string; user_id?: string; name: string; created_at?: string }
+        Update: { id?: string; user_id?: string; name?: string; created_at?: string }
+        Relationships: []
+      }
+      thought_note_tags: {
+        Row: { user_id: string; note_id: string; tag_id: string; created_at: string }
+        Insert: { user_id?: string; note_id: string; tag_id: string; created_at?: string }
+        Update: { user_id?: string; note_id?: string; tag_id?: string; created_at?: string }
+        Relationships: []
+      }
+      thought_note_links: {
+        Row: { id: string; user_id: string; source_note_id: string; target_note_id: string; relationship_type: string | null; description: string; in_content: boolean; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id?: string; source_note_id: string; target_note_id: string; relationship_type?: string | null; description?: string; in_content?: boolean; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; source_note_id?: string; target_note_id?: string; relationship_type?: string | null; description?: string; in_content?: boolean; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      thought_sources: {
+        Row: { id: string; user_id: string; title: string; creator: string; source_type: string; url: string; published: string; description: string; cover_path: string | null; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id?: string; title: string; creator?: string; source_type?: string; url?: string; published?: string; description?: string; cover_path?: string | null; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; title?: string; creator?: string; source_type?: string; url?: string; published?: string; description?: string; cover_path?: string | null; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
+      thought_note_sources: {
+        Row: { id: string; user_id: string; note_id: string; source_id: string; quote: string; locator: string; interpretation: string; created_at: string; updated_at: string }
+        Insert: { id?: string; user_id?: string; note_id: string; source_id: string; quote?: string; locator?: string; interpretation?: string; created_at?: string; updated_at?: string }
+        Update: { id?: string; user_id?: string; note_id?: string; source_id?: string; quote?: string; locator?: string; interpretation?: string; created_at?: string; updated_at?: string }
+        Relationships: []
+      }
       croijang_consumed_items: {
         Row: {
           category: string | null
