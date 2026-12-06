@@ -1,6 +1,6 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
-import { Settings as SettingsIcon, LogOut, BookOpen, LineChart, CalendarDays, LayoutGrid, Target, Baby } from "lucide-react";
+import { Settings as SettingsIcon, LogOut, BookOpen, LineChart, CalendarDays, LayoutGrid, Target, Baby, Lightbulb } from "lucide-react";
 
 import { isDPlusEvent, dPlusLabel, formatLocalDate, parseLocalDate } from "@/lib/wann-data";
 import { useWannDashboard } from "@/lib/use-wann-dashboard";
@@ -214,6 +214,14 @@ function Dashboard() {
             >
               <BookOpen size={14} />
               <span className="label-caps hidden sm:inline">Diary</span>
+            </Link>
+            <Link
+              to="/thoughts"
+              className="border border-border p-2 hover:bg-muted flex items-center gap-1"
+              aria-label="Thought Library"
+            >
+              <Lightbulb size={14} />
+              <span className="label-caps hidden sm:inline">Thoughts</span>
             </Link>
             <Link
               to="/patterns"

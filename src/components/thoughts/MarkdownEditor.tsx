@@ -1,0 +1,585 @@
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import {
+  Bold,
+  Italic,
+  Heading,
+  List,
+  ListOrdered,
+  Quote,
+  ListChecks,
+  Minus,
+  Link2,
+  Brackets,
+  ImagePlus,
+  Undo2,
+  Redo2,
+} from "lucide-react";
+import { toast } from "sonner";
+import { displayTitle, type LinkableNote } from "@/lib/thoughts/links";
+
+/**
+ * Markdown editor: a growing textarea with a formatting toolbar, its own
+ * undo/redo history (so toolbar edits are undoable), list continuation,
+ * [[wiki link]] autocomplete (link an existing note or create one in place)
+ * and image paste/drop/upload.
+ */
+
+interface Props {
+  value: string;
+  onChange: (v: string) => void;
+  notes: LinkableNote[];
+  currentNoteId: string;
+  /** Called when the user picks a note in the [[ autocomplete. */
+  onLinkPicked: (label: string, noteId: string) => void;
+  onCreateNote: (title: string) => Promise<LinkableNote>;
+  onUploadImage: (file: File) => Promise<string>;
+  placeholder?: string;
+  autoFocus?: boolean;
+}
+
+interface Snap {
+  v: string;
+  s: number;
+  e: number;
+}
+
+const MIRROR_PROPS = [
+  "boxSizing",
+  "width",
+  "paddingTop",
+  "paddingRight",
+  "paddingBottom",
+  "paddingLeft",
+  "borderTopWidth",
+  "borderRightWidth",
+  "borderBottomWidth",
+  "borderLeftWidth",
+  "fontFamily",
+  "fontSize",
+  "fontWeight",
+  "fontStyle",
+  "letterSpacing",
+  "lineHeight",
+  "textTransform",
+  "wordSpacing",
+  "textIndent",
+  "tabSize",
+] as const;
+
+function caretCoords(ta: HTMLTextAreaElement, pos: number) {
+  const div = document.createElement("div");
+  const cs = window.getComputedStyle(ta);
+  for (const p of MIRROR_PROPS)
+    (div.style as unknown as Record<string, string>)[p] = cs[p] as string;
+  div.style.position = "absolute";
+  div.style.visibility = "hidden";
+  div.style.whiteSpace = "pre-wrap";
+  div.style.overflowWrap = "break-word";
+  div.textContent = ta.value.slice(0, pos);
+  const span = document.createElement("span");
+  span.textContent = ta.value.slice(pos) || ".";
+  div.appendChild(span);
+  document.body.appendChild(div);
+  const top = span.offsetTop + parseInt(cs.lineHeight || "20", 10);
+  const left = span.offsetLeft;
+  document.body.removeChild(div);
+  return { top, left };
+}
+
+const LIST_RE = /^(\s*)(- \[[ xX]\] |[-*+] |(\d+)[.)] |> )/;
+
+export function MarkdownEditor({
+  value,
+  onChange,
+  notes,
+  currentNoteId,
+  onLinkPicked,
+  onCreateNote,
+  onUploadImage,
+  placeholder,
+  autoFocus,
+}: Props) {
+  const ta = useRef<HTMLTextAreaElement>(null);
+  const fileRef = useRef<HTMLInputElement>(null);
+  const hist = useRef<{ stack: Snap[]; idx: number; lastAt: number }>({
+    stack: [{ v: value, s: 0, e: 0 }],
+    idx: 0,
+    lastAt: 0,
+  });
+  const pendingSel = useRef<[number, number] | null>(null);
+  const [ac, setAc] = useState<{ query: string; start: number; top: number; left: number } | null>(
+    null,
+  );
+  const [acIdx, setAcIdx] = useState(0);
+
+  // Reset history when a different note is loaded.
+  useEffect(() => {
+    hist.current = { stack: [{ v: value, s: 0, e: 0 }], idx: 0, lastAt: 0 };
+    setAc(null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [currentNoteId]);
+
+  // Grow with content so long writing scrolls the page, not a small box.
+  useLayoutEffect(() => {
+    const el = ta.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = `${Math.max(el.scrollHeight, 320)}px`;
+    if (pendingSel.current) {
+      const [s, e] = pendingSel.current;
+      pendingSel.current = null;
+      el.focus();
+      el.setSelectionRange(s, e);
+    }
+  }, [value]);
+
+  const record = useCallback((snap: Snap, coalesce: boolean) => {
+    const h = hist.current;
+    const now = Date.now();
+    h.stack = h.stack.slice(0, h.idx + 1);
+    if (coalesce && now - h.lastAt < 700 && h.stack.length > 1) h.stack[h.idx] = snap;
+    else {
+      h.stack.push(snap);
+      if (h.stack.length > 300) h.stack.shift();
+      h.idx = h.stack.length - 1;
+    }
+    h.lastAt = coalesce ? now : 0;
+  }, []);
+
+  const apply = useCallback(
+    (v: string, s: number, e: number = s) => {
+      record({ v, s, e }, false);
+      pendingSel.current = [s, e];
+      onChange(v);
+    },
+    [onChange, record],
+  );
+
+  const undo = () => {
+    const h = hist.current;
+    if (h.idx <= 0) return;
+    h.idx -= 1;
+    const snap = h.stack[h.idx];
+    pendingSel.current = [snap.s, snap.e];
+    onChange(snap.v);
+  };
+  const redo = () => {
+    const h = hist.current;
+    if (h.idx >= h.stack.length - 1) return;
+    h.idx += 1;
+    const snap = h.stack[h.idx];
+    pendingSel.current = [snap.s, snap.e];
+    onChange(snap.v);
+  };
+
+  const sel = () => {
+    const el = ta.current!;
+    return { s: el.selectionStart, e: el.selectionEnd, v: el.value };
+  };
+
+  const wrap = (before: string, after: string, placeholderText: string) => {
+    const { s, e, v } = sel();
+    const inner = v.slice(s, e) || placeholderText;
+    const next = v.slice(0, s) + before + inner + after + v.slice(e);
+    apply(next, s + before.length, s + before.length + inner.length);
+  };
+
+  /** Apply a transform to every line touched by the selection. */
+  const mapLines = (fn: (line: string, i: number) => string) => {
+    const { s, e, v } = sel();
+    const ls = v.lastIndexOf("\n", s - 1) + 1;
+    let le = v.indexOf("\n", e);
+    if (le === -1) le = v.length;
+    const block = v.slice(ls, le).split("\n").map(fn).join("\n");
+    const next = v.slice(0, ls) + block + v.slice(le);
+    apply(next, ls, ls + block.length);
+  };
+
+  const togglePrefix = (prefix: string) => {
+    const { s, e, v } = sel();
+    const ls = v.lastIndexOf("\n", s - 1) + 1;
+    let le = v.indexOf("\n", e);
+    if (le === -1) le = v.length;
+    const lines = v.slice(ls, le).split("\n");
+    const all = lines.every((l) => l.startsWith(prefix));
+    mapLines((l) => (all ? l.slice(prefix.length) : prefix + l.replace(LIST_RE, "$1")));
+  };
+
+  const cycleHeading = () => {
+    mapLines((l) => {
+      const m = /^(#{1,3}) /.exec(l);
+      if (!m) return `# ${l}`;
+      if (m[1].length === 3) return l.slice(4);
+      return `#${l}`;
+    });
+  };
+
+  const numbered = () => {
+    const { s, e, v } = sel();
+    const ls = v.lastIndexOf("\n", s - 1) + 1;
+    let le = v.indexOf("\n", e);
+    if (le === -1) le = v.length;
+    const all = v
+      .slice(ls, le)
+      .split("\n")
+      .every((l) => /^\d+[.)] /.test(l));
+    mapLines((l, i) => (all ? l.replace(/^\d+[.)] /, "") : `${i + 1}. ${l.replace(LIST_RE, "")}`));
+  };
+
+  const insertAtCursor = (text: string, selectFrom?: number, selectTo?: number) => {
+    const { s, e, v } = sel();
+    const next = v.slice(0, s) + text + v.slice(e);
+    apply(next, s + (selectFrom ?? text.length), s + (selectTo ?? selectFrom ?? text.length));
+  };
+
+  const divider = () => {
+    const { s, v } = sel();
+    const needsNl = s > 0 && v[s - 1] !== "\n";
+    insertAtCursor(`${needsNl ? "\n" : ""}\n---\n\n`);
+  };
+
+  const extLink = () => {
+    const { s, e, v } = sel();
+    const label = v.slice(s, e) || "link";
+    const text = `[${label}](https://)`;
+    const next = v.slice(0, s) + text + v.slice(e);
+    const urlStart = s + label.length + 3;
+    apply(next, urlStart, urlStart + 8);
+  };
+
+  const internalLink = () => {
+    const { s, e, v } = sel();
+    const inner = v.slice(s, e);
+    const next = `${v.slice(0, s)}[[${inner}${v.slice(e)}`;
+    apply(next, s + 2 + inner.length);
+    setTimeout(() => detectAc(), 0);
+  };
+
+  const uploadFiles = async (files: File[]) => {
+    const imgs = files.filter((f) => f.type.startsWith("image/"));
+    if (!imgs.length) return;
+    const id = toast.loading(
+      imgs.length > 1 ? `Uploading ${imgs.length} images` : "Uploading image",
+    );
+    try {
+      let snippet = "";
+      for (const f of imgs) {
+        const path = await onUploadImage(f);
+        snippet += `![${f.name.replace(/\.[^.]+$/, "").replace(/[[\]]/g, "")}](thought-image:${path})\n`;
+      }
+      const { s, v } = sel();
+      const pre = s > 0 && v[s - 1] !== "\n" ? "\n" : "";
+      insertAtCursor(pre + snippet);
+      toast.success("Image added", { id });
+    } catch (err) {
+      toast.error(`Image upload failed: ${err instanceof Error ? err.message : String(err)}`, {
+        id,
+      });
+    }
+  };
+
+  /* ---------- [[ autocomplete ---------- */
+
+  const detectAc = () => {
+    const el = ta.current;
+    if (!el) return;
+    const pos = el.selectionStart;
+    if (pos !== el.selectionEnd) return setAc(null);
+    const before = el.value.slice(0, pos);
+    const m = /\[\[([^[\]\n|]*)$/.exec(before);
+    if (!m) return setAc(null);
+    const c = caretCoords(el, pos);
+    setAc({
+      query: m[1],
+      start: pos - m[1].length - 2,
+      top: el.offsetTop + c.top + 4,
+      left: Math.min(c.left, el.clientWidth - 260),
+    });
+    setAcIdx(0);
+  };
+
+  const matches = useMemo(() => {
+    if (!ac) return [];
+    const q = ac.query.trim().toLowerCase();
+    return notes
+      .filter((n) => n.id !== currentNoteId)
+      .map((n) => ({ n, t: displayTitle(n) }))
+      .filter(({ t }) => !q || t.toLowerCase().includes(q))
+      .sort((a, b) => {
+        const as = a.t.toLowerCase().startsWith(q) ? 0 : 1;
+        const bs = b.t.toLowerCase().startsWith(q) ? 0 : 1;
+        return as - bs || a.t.localeCompare(b.t);
+      })
+      .slice(0, 8);
+  }, [ac, notes, currentNoteId]);
+
+  const exact = !!ac && matches.some(({ t }) => t.toLowerCase() === ac.query.trim().toLowerCase());
+  const options: { kind: "note" | "create"; label: string; id?: string }[] = [
+    ...matches.map(({ n, t }) => ({ kind: "note" as const, label: t, id: n.id })),
+    ...(ac && ac.query.trim() && !exact
+      ? [{ kind: "create" as const, label: ac.query.trim() }]
+      : []),
+  ];
+
+  const completeWith = (label: string) => {
+    if (!ac) return;
+    const el = ta.current!;
+    const v = el.value;
+    const pos = el.selectionStart;
+    const clean = label.replace(/[[\]|\n]/g, " ").trim();
+    const after = v.slice(pos).startsWith("]]") ? v.slice(pos + 2) : v.slice(pos);
+    const next = `${v.slice(0, ac.start)}[[${clean}]]${after}`;
+    setAc(null);
+    apply(next, ac.start + clean.length + 4);
+  };
+
+  const choose = async (i: number) => {
+    const o = options[i];
+    if (!o) return;
+    if (o.kind === "note" && o.id) {
+      onLinkPicked(o.label.replace(/[[\]|\n]/g, " ").trim(), o.id);
+      completeWith(o.label);
+    } else {
+      // Use the text as typed right now: the option list can lag a keystroke behind.
+      const el = ta.current!;
+      const live = /\[\[([^[\]\n|]*)$/.exec(el.value.slice(0, el.selectionStart))?.[1].trim();
+      const label = live || o.label;
+      try {
+        const created = await onCreateNote(label);
+        onLinkPicked(label.replace(/[[\]|\n]/g, " ").trim(), created.id);
+        completeWith(label);
+        toast.success(`Created “${label}”`);
+      } catch (err) {
+        toast.error(`Could not create note: ${err instanceof Error ? err.message : String(err)}`);
+      }
+    }
+  };
+
+  const onKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+    const mod = e.metaKey || e.ctrlKey;
+    if (ac && options.length) {
+      if (e.key === "ArrowDown") {
+        e.preventDefault();
+        setAcIdx((i) => (i + 1) % options.length);
+        return;
+      }
+      if (e.key === "ArrowUp") {
+        e.preventDefault();
+        setAcIdx((i) => (i - 1 + options.length) % options.length);
+        return;
+      }
+      if (e.key === "Enter" || e.key === "Tab") {
+        e.preventDefault();
+        void choose(acIdx);
+        return;
+      }
+    }
+    if (ac && e.key === "Escape") {
+      e.preventDefault();
+      setAc(null);
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "z") {
+      e.preventDefault();
+      if (e.shiftKey) redo();
+      else undo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "y") {
+      e.preventDefault();
+      redo();
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "b") {
+      e.preventDefault();
+      wrap("**", "**", "bold");
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "i") {
+      e.preventDefault();
+      wrap("_", "_", "italic");
+      return;
+    }
+    if (mod && e.key.toLowerCase() === "k") {
+      e.preventDefault();
+      extLink();
+      return;
+    }
+    if (e.key === "Enter" && !e.shiftKey && !mod && !e.nativeEvent.isComposing) {
+      const { s, e: end, v } = sel();
+      if (s !== end) return;
+      const ls = v.lastIndexOf("\n", s - 1) + 1;
+      const line = v.slice(ls, s);
+      const m = LIST_RE.exec(line);
+      if (!m) return;
+      e.preventDefault();
+      if (line.trim() === m[2].trim()) {
+        // empty list item: end the list
+        const next = v.slice(0, ls) + v.slice(s);
+        apply(next, ls);
+        return;
+      }
+      let prefix = m[1] + m[2];
+      if (m[3]) prefix = `${m[1]}${parseInt(m[3], 10) + 1}. `;
+      if (m[2].startsWith("- [")) prefix = `${m[1]}- [ ] `;
+      insertAtCursor(`\n${prefix}`);
+    }
+  };
+
+  const btn =
+    "p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30";
+  const h = hist.current;
+
+  return (
+    <div className="relative">
+      <div className="sticky top-0 z-10 flex flex-wrap items-center gap-0.5 border-b border-border bg-background/95 backdrop-blur py-1 mb-3">
+        <button type="button" className={btn} onClick={cycleHeading} title="Heading (cycles H1–H3)">
+          <Heading size={15} />
+        </button>
+        <button
+          type="button"
+          className={btn}
+          onClick={() => wrap("**", "**", "bold")}
+          title="Bold (Ctrl+B)"
+        >
+          <Bold size={15} />
+        </button>
+        <button
+          type="button"
+          className={btn}
+          onClick={() => wrap("_", "_", "italic")}
+          title="Italic (Ctrl+I)"
+        >
+          <Italic size={15} />
+        </button>
+        <span className="w-px h-4 bg-border mx-1" />
+        <button
+          type="button"
+          className={btn}
+          onClick={() => togglePrefix("- ")}
+          title="Bullet list"
+        >
+          <List size={15} />
+        </button>
+        <button type="button" className={btn} onClick={numbered} title="Numbered list">
+          <ListOrdered size={15} />
+        </button>
+        <button
+          type="button"
+          className={btn}
+          onClick={() => togglePrefix("- [ ] ")}
+          title="Checklist"
+        >
+          <ListChecks size={15} />
+        </button>
+        <button type="button" className={btn} onClick={() => togglePrefix("> ")} title="Quote">
+          <Quote size={15} />
+        </button>
+        <button type="button" className={btn} onClick={divider} title="Divider">
+          <Minus size={15} />
+        </button>
+        <span className="w-px h-4 bg-border mx-1" />
+        <button type="button" className={btn} onClick={extLink} title="External link (Ctrl+K)">
+          <Link2 size={15} />
+        </button>
+        <button type="button" className={btn} onClick={internalLink} title="Link a note ([[ )">
+          <Brackets size={15} />
+        </button>
+        <button
+          type="button"
+          className={btn}
+          onClick={() => fileRef.current?.click()}
+          title="Attach image"
+        >
+          <ImagePlus size={15} />
+        </button>
+        <span className="w-px h-4 bg-border mx-1" />
+        <button
+          type="button"
+          className={btn}
+          onClick={undo}
+          disabled={h.idx <= 0}
+          title="Undo (Ctrl+Z)"
+        >
+          <Undo2 size={15} />
+        </button>
+        <button
+          type="button"
+          className={btn}
+          onClick={redo}
+          disabled={h.idx >= h.stack.length - 1}
+          title="Redo (Ctrl+Shift+Z)"
+        >
+          <Redo2 size={15} />
+        </button>
+        <input
+          ref={fileRef}
+          type="file"
+          accept="image/*"
+          multiple
+          className="hidden"
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            void uploadFiles(files);
+          }}
+        />
+      </div>
+      <textarea
+        ref={ta}
+        value={value}
+        autoFocus={autoFocus}
+        placeholder={placeholder ?? "Write freely. Type [[ to link a note."}
+        onChange={(e) => {
+          record({ v: e.target.value, s: e.target.selectionStart, e: e.target.selectionEnd }, true);
+          onChange(e.target.value);
+          requestAnimationFrame(detectAc);
+        }}
+        onKeyDown={onKeyDown}
+        onClick={detectAc}
+        onBlur={() => setTimeout(() => setAc(null), 150)}
+        onPaste={(e) => {
+          const files = Array.from(e.clipboardData.files ?? []);
+          if (files.some((f) => f.type.startsWith("image/"))) {
+            e.preventDefault();
+            void uploadFiles(files);
+          }
+        }}
+        onDrop={(e) => {
+          const files = Array.from(e.dataTransfer.files ?? []);
+          if (files.some((f) => f.type.startsWith("image/"))) {
+            e.preventDefault();
+            void uploadFiles(files);
+          }
+        }}
+        spellCheck
+        className="w-full resize-none overflow-hidden bg-transparent outline-none text-[15px] leading-7 placeholder:text-muted-foreground/60"
+      />
+      {ac && options.length > 0 && (
+        <div
+          className="absolute z-20 w-64 card-flat shadow-md py-1 text-sm"
+          style={{ top: ac.top, left: Math.max(0, ac.left) }}
+          onMouseDown={(e) => e.preventDefault()}
+        >
+          {options.map((o, i) => (
+            <button
+              key={`${o.kind}-${o.id ?? o.label}`}
+              type="button"
+              className={`block w-full text-left px-3 py-1.5 truncate ${i === acIdx ? "bg-muted" : ""}`}
+              onMouseEnter={() => setAcIdx(i)}
+              onClick={() => void choose(i)}
+            >
+              {o.kind === "create" ? (
+                <span className="text-muted-foreground">
+                  + Create “<span className="text-foreground">{o.label}</span>”
+                </span>
+              ) : (
+                o.label
+              )}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}

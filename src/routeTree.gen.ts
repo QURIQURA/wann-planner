@@ -17,6 +17,7 @@ import { Route as AuthenticatedDailyRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedDiaryRouteImport } from './routes/_authenticated/diary'
 import { Route as AuthenticatedMonthRouteImport } from './routes/_authenticated/month'
 import { Route as AuthenticatedPatternsRouteImport } from './routes/_authenticated/patterns'
+import { Route as AuthenticatedThoughtsRouteImport } from './routes/_authenticated/thoughts'
 import { Route as AuthenticatedWidgetsRouteImport } from './routes/_authenticated/widgets'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
@@ -58,6 +59,11 @@ const AuthenticatedPatternsRoute = AuthenticatedPatternsRouteImport.update({
   path: '/patterns',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
+const AuthenticatedThoughtsRoute = AuthenticatedThoughtsRouteImport.update({
+  id: '/thoughts',
+  path: '/thoughts',
+  getParentRoute: () => AuthenticatedRouteRoute,
+} as any)
 const AuthenticatedWidgetsRoute = AuthenticatedWidgetsRouteImport.update({
   id: '/widgets',
   path: '/widgets',
@@ -72,6 +78,7 @@ export interface FileRoutesByFullPath {
   '/diary': typeof AuthenticatedDiaryRoute
   '/month': typeof AuthenticatedMonthRoute
   '/patterns': typeof AuthenticatedPatternsRoute
+  '/thoughts': typeof AuthenticatedThoughtsRoute
   '/widgets': typeof AuthenticatedWidgetsRoute
 }
 export interface FileRoutesByTo {
@@ -81,6 +88,7 @@ export interface FileRoutesByTo {
   '/diary': typeof AuthenticatedDiaryRoute
   '/month': typeof AuthenticatedMonthRoute
   '/patterns': typeof AuthenticatedPatternsRoute
+  '/thoughts': typeof AuthenticatedThoughtsRoute
   '/widgets': typeof AuthenticatedWidgetsRoute
   '/': typeof AuthenticatedIndexRoute
 }
@@ -93,6 +101,7 @@ export interface FileRoutesById {
   '/_authenticated/diary': typeof AuthenticatedDiaryRoute
   '/_authenticated/month': typeof AuthenticatedMonthRoute
   '/_authenticated/patterns': typeof AuthenticatedPatternsRoute
+  '/_authenticated/thoughts': typeof AuthenticatedThoughtsRoute
   '/_authenticated/widgets': typeof AuthenticatedWidgetsRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
 }
@@ -106,6 +115,7 @@ export interface FileRouteTypes {
     | '/diary'
     | '/month'
     | '/patterns'
+    | '/thoughts'
     | '/widgets'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -115,6 +125,7 @@ export interface FileRouteTypes {
     | '/diary'
     | '/month'
     | '/patterns'
+    | '/thoughts'
     | '/widgets'
     | '/'
   id:
@@ -126,6 +137,7 @@ export interface FileRouteTypes {
     | '/_authenticated/diary'
     | '/_authenticated/month'
     | '/_authenticated/patterns'
+    | '/_authenticated/thoughts'
     | '/_authenticated/widgets'
     | '/_authenticated/'
   fileRoutesById: FileRoutesById
@@ -193,6 +205,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedPatternsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
+    '/_authenticated/thoughts': {
+      id: '/_authenticated/thoughts'
+      path: '/thoughts'
+      fullPath: '/thoughts'
+      preLoaderRoute: typeof AuthenticatedThoughtsRouteImport
+      parentRoute: typeof AuthenticatedRouteRoute
+    }
     '/_authenticated/widgets': {
       id: '/_authenticated/widgets'
       path: '/widgets'
@@ -209,6 +228,7 @@ interface AuthenticatedRouteRouteChildren {
   AuthenticatedDiaryRoute: typeof AuthenticatedDiaryRoute
   AuthenticatedMonthRoute: typeof AuthenticatedMonthRoute
   AuthenticatedPatternsRoute: typeof AuthenticatedPatternsRoute
+  AuthenticatedThoughtsRoute: typeof AuthenticatedThoughtsRoute
   AuthenticatedWidgetsRoute: typeof AuthenticatedWidgetsRoute
   AuthenticatedIndexRoute: typeof AuthenticatedIndexRoute
 }
@@ -219,6 +239,7 @@ const AuthenticatedRouteRouteChildren: AuthenticatedRouteRouteChildren = {
   AuthenticatedDiaryRoute: AuthenticatedDiaryRoute,
   AuthenticatedMonthRoute: AuthenticatedMonthRoute,
   AuthenticatedPatternsRoute: AuthenticatedPatternsRoute,
+  AuthenticatedThoughtsRoute: AuthenticatedThoughtsRoute,
   AuthenticatedWidgetsRoute: AuthenticatedWidgetsRoute,
   AuthenticatedIndexRoute: AuthenticatedIndexRoute,
 }

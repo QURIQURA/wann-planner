@@ -210,7 +210,7 @@ export async function deleteDiaryPhoto(photo: DiaryPhoto) {
 }
 
 /** Downscale to max edge px and encode as webp. */
-async function compressToWebp(file: File, maxEdge: number): Promise<Blob> {
+export async function compressToWebp(file: File, maxEdge: number): Promise<Blob> {
   const img = await loadImage(file);
   const scale = Math.min(1, maxEdge / Math.max(img.width, img.height));
   const w = Math.max(1, Math.round(img.width * scale));
