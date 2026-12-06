@@ -22,6 +22,7 @@ export interface LinkableNote {
   id: string;
   title: string;
   content?: string;
+  excerpt?: string;
 }
 
 /** Title used in lists, links and the graph; untitled notes use their first line. */
@@ -29,7 +30,7 @@ export function displayTitle(note: LinkableNote | undefined | null): string {
   if (!note) return "Missing note";
   const t = note.title.trim();
   if (t) return t;
-  const first = (note.content ?? "")
+  const first = (note.content ?? note.excerpt ?? "")
     .split("\n")
     .map((l) =>
       l

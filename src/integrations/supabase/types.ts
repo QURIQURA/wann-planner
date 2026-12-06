@@ -21,7 +21,7 @@ export type Database = {
         Relationships: []
       }
       thought_notes: {
-        Row: { id: string; user_id: string; title: string; content: string; note_type: string | null; pinned: boolean; archived: boolean; last_opened_at: string | null; created_at: string; updated_at: string }
+        Row: { id: string; user_id: string; title: string; content: string; excerpt: string; note_type: string | null; pinned: boolean; archived: boolean; last_opened_at: string | null; created_at: string; updated_at: string }
         Insert: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
         Update: { id?: string; user_id?: string; title?: string; content?: string; note_type?: string | null; pinned?: boolean; archived?: boolean; last_opened_at?: string | null; created_at?: string; updated_at?: string }
         Relationships: []
@@ -1860,6 +1860,20 @@ export type Database = {
     Functions: {
       create_daily_event_contact_tasks: { Args: never; Returns: undefined }
       is_household_member: { Args: { _user_id: string }; Returns: boolean }
+      thought_list_notes: {
+        Args: {
+          p_view?: string
+          p_q?: string | null
+          p_theme_ids?: string[] | null
+          p_tag_id?: string | null
+          p_type?: string | null
+          p_source_id?: string | null
+          p_sort?: string
+          p_limit?: number
+          p_offset?: number
+        }
+        Returns: { id: string; total: number }[]
+      }
       sync_kora_order:
         | {
             Args: { p_delivery_task: Json; p_project: Json }

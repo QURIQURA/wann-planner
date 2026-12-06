@@ -1,5 +1,6 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Link, useNavigate } from "@tanstack/react-router";
+import { useQueryClient } from "@tanstack/react-query";
 import {
   Archive,
   ArrowLeft,
@@ -31,7 +32,7 @@ import {
   EMPTY_FILTERS,
   NoteFiltersBar,
   NoteRows,
-  filterNotes,
+  usePagedNotes,
   type ListView,
   type NoteFilters,
 } from "./NoteList";
@@ -39,6 +40,9 @@ import { QuickCaptureBox, SectionTitle, TypeDot } from "./bits";
 import { displayTitle } from "@/lib/thoughts/links";
 import {
   createNote,
+  noteKey,
+  toMeta,
+  useNote,
   isInboxNote,
   markOpened,
   recentNotes,
@@ -83,6 +87,7 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
   const isMobile = useIsMobile();
   const { index, isLoading, error } = useThoughtIndex();
   const patch = usePatchThoughts();
+  const qc = useQueryClient();
   const view: LibraryView = search.view ?? "inbox";
   const noteId = search.note ?? null;
 
@@ -150,7 +155,8 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
   const newNote = async () => {
     try {
       const n = await createNote({});
-      patch((d) => ({ ...d, notes: [n, ...d.notes] }));
+      patch((d) => ({ ...d, notes: [toMeta(n), ...d.notes] }));
+      qc.setQueryData(noteKey(n.id), n);
       go({
         view: view === "archive" || view === "graph" ? "all" : view,
         note: n.id,
@@ -177,10 +183,6 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
 
   const note = noteId && index ? (index.noteById.get(noteId) ?? null) : null;
   const listKind: ListView = view === "inbox" || view === "archive" ? view : "all";
-  const listed = useMemo(
-    () => (index ? filterNotes(index, listKind, filters) : []),
-    [index, listKind, filters],
-  );
 
   if (error) {
     return (
@@ -215,7 +217,6 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
       themeId={search.theme ?? null}
       inboxCount={inboxCount}
       listKind={listKind}
-      listed={listed}
       filters={filters}
       onFilters={setFilters}
       onNav={(v) => go({ view: v })}
@@ -264,7 +265,7 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
     );
   } else if (note) {
     main = (
-      <NoteEditor
+      <NoteEditorLoader
         key={note.id}
         note={note}
         index={index}
@@ -334,15 +335,20 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
         {(isMobile || view !== "all") && (
           <section className="space-y-2">
             {isMobile && <NoteFiltersBar index={index} filters={filters} onChange={setFilters} />}
-            {view !== "all" && !isMobile && (
-              <SectionTitle>
-                {view === "inbox"
-                  ? `Waiting to be organised · ${listed.length}`
-                  : `Archived · ${listed.length}`}
-              </SectionTitle>
-            )}
-            <NoteRows
-              notes={listed}
+            <ListBlock
+              header={
+                view !== "all" && !isMobile
+                  ? (total) => (
+                      <SectionTitle>
+                        {view === "inbox"
+                          ? `Waiting to be organised · ${total}`
+                          : `Archived · ${total}`}
+                      </SectionTitle>
+                    )
+                  : undefined
+              }
+              view={listKind}
+              filters={filters}
               index={index}
               activeId={null}
               onOpen={openNote}
@@ -545,7 +551,6 @@ function LeftPanel({
   themeId,
   inboxCount,
   listKind,
-  listed,
   filters,
   onFilters,
   onNav,
@@ -559,7 +564,6 @@ function LeftPanel({
   themeId: string | null;
   inboxCount: number;
   listKind: ListView;
-  listed: ReturnType<typeof filterNotes>;
   filters: NoteFilters;
   onFilters: (f: NoteFilters) => void;
   onNav: (v: LibraryView) => void;
@@ -629,23 +633,26 @@ function LeftPanel({
       )}
 
       <section className="space-y-2">
-        <SectionTitle
-          action={
-            <button
-              type="button"
-              onClick={onNewNote}
-              className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
-            >
-              <Plus size={12} /> New
-            </button>
-          }
-        >
-          {listKind === "inbox" ? "Inbox" : listKind === "archive" ? "Archive" : "Notes"} ·{" "}
-          {listed.length}
-        </SectionTitle>
         <NoteFiltersBar index={index} filters={filters} onChange={onFilters} />
-        <NoteRows
-          notes={listed}
+        <ListBlock
+          header={(total) => (
+            <SectionTitle
+              action={
+                <button
+                  type="button"
+                  onClick={onNewNote}
+                  className="flex items-center gap-1 text-xs text-muted-foreground hover:text-foreground"
+                >
+                  <Plus size={12} /> New
+                </button>
+              }
+            >
+              {listKind === "inbox" ? "Inbox" : listKind === "archive" ? "Archive" : "Notes"} ·{" "}
+              {total}
+            </SectionTitle>
+          )}
+          view={listKind}
+          filters={filters}
           index={index}
           activeId={noteId}
           onOpen={onOpenNote}
@@ -687,4 +694,50 @@ function MiniList({
       ))}
     </ul>
   );
+}
+
+/** Server-paged note list with an optional header that shows the total. */
+function ListBlock({
+  header,
+  view,
+  filters,
+  index,
+  activeId,
+  onOpen,
+  emptyText,
+}: {
+  header?: (total: number) => React.ReactNode;
+  view: ListView;
+  filters: NoteFilters;
+  index: ThoughtIndex;
+  activeId: string | null;
+  onOpen: (id: string) => void;
+  emptyText: string;
+}) {
+  const list = usePagedNotes(index, view, filters);
+  return (
+    <>
+      {header?.(list.total)}
+      <NoteRows
+        list={list}
+        index={index}
+        activeId={activeId}
+        onOpen={onOpen}
+        emptyText={emptyText}
+      />
+    </>
+  );
+}
+
+/** Loads the open note's full text, then mounts the editor. */
+function NoteEditorLoader(props: Omit<React.ComponentProps<typeof NoteEditor>, "full">) {
+  const q = useNote(props.note.id);
+  if (q.error)
+    return (
+      <p className="p-8 text-sm text-destructive">
+        Could not load note: {q.error instanceof Error ? q.error.message : String(q.error)}
+      </p>
+    );
+  if (!q.data) return <p className="p-8 label-caps text-muted-foreground">Loading</p>;
+  return <NoteEditor {...props} full={q.data} />;
 }

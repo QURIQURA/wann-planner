@@ -6,7 +6,16 @@ import { compressToWebp } from "@/lib/wann-extra";
 import { extractLinkIds } from "./links";
 
 type Tables = Database["public"]["Tables"];
-export type ThoughtNote = Tables["thought_notes"]["Row"];
+/** Full note row (content included). Loaded only for the open note. */
+export type ThoughtNoteFull = Tables["thought_notes"]["Row"];
+/** Note metadata kept in the always-loaded index: no full content, only a short excerpt. */
+export type ThoughtNote = Omit<ThoughtNoteFull, "content">;
+export const NOTE_META_COLS =
+  "id,user_id,title,excerpt,note_type,pinned,archived,last_opened_at,created_at,updated_at";
+export function toMeta(row: ThoughtNoteFull | ThoughtNote): ThoughtNote {
+  const { content: _c, ...meta } = row as ThoughtNoteFull;
+  return meta;
+}
 export type ThoughtTheme = Tables["thought_themes"]["Row"];
 export type ThoughtNoteTheme = Tables["thought_note_themes"]["Row"];
 export type ThoughtTag = Tables["thought_tags"]["Row"];
@@ -84,7 +93,12 @@ async function all<T>(p: PromiseLike<{ data: T[] | null; error: unknown }>): Pro
 export async function fetchThoughtData(): Promise<ThoughtData> {
   const [notes, themes, noteThemes, tags, noteTags, links, sources, noteSources] =
     await Promise.all([
-      all(supabase.from("thought_notes").select("*").order("updated_at", { ascending: false })),
+      all(
+        supabase
+          .from("thought_notes")
+          .select(NOTE_META_COLS)
+          .order("updated_at", { ascending: false }),
+      ),
       all(supabase.from("thought_themes").select("*").order("sort_order").order("name")),
       all(supabase.from("thought_note_themes").select("*")),
       all(supabase.from("thought_tags").select("*").order("name")),
@@ -162,15 +176,21 @@ export function usePatchThoughts() {
   };
 }
 
+export const LIST_KEY = ["thought-list"] as const;
+
 export function useRefreshThoughts() {
   const qc = useQueryClient();
-  return () => qc.invalidateQueries({ queryKey: THOUGHTS_KEY });
+  return () =>
+    Promise.all([
+      qc.invalidateQueries({ queryKey: THOUGHTS_KEY }),
+      qc.invalidateQueries({ queryKey: LIST_KEY }),
+    ]);
 }
 
 /* ---------------- notes ---------------- */
 
 export async function createNote(
-  input: Partial<Pick<ThoughtNote, "title" | "content" | "note_type">> = {},
+  input: Partial<Pick<ThoughtNoteFull, "title" | "content" | "note_type">> = {},
 ) {
   const { data, error } = await supabase
     .from("thought_notes")
@@ -188,7 +208,10 @@ export async function createNote(
 export async function updateNote(
   id: string,
   patch: Partial<
-    Pick<ThoughtNote, "title" | "content" | "note_type" | "pinned" | "archived" | "last_opened_at">
+    Pick<
+      ThoughtNoteFull,
+      "title" | "content" | "note_type" | "pinned" | "archived" | "last_opened_at"
+    >
   >,
 ) {
   const { data, error } = await supabase
@@ -204,6 +227,65 @@ export async function updateNote(
 export async function deleteNote(id: string) {
   const { error } = await supabase.from("thought_notes").delete().eq("id", id);
   if (error) throw error;
+}
+
+export const noteKey = (id: string) => ["thought-note", id] as const;
+
+export async function fetchNote(id: string): Promise<ThoughtNoteFull | null> {
+  const { data, error } = await supabase
+    .from("thought_notes")
+    .select("*")
+    .eq("id", id)
+    .maybeSingle();
+  if (error) throw error;
+  return data;
+}
+
+/** Full content of the open note (the index only holds excerpts). */
+export function useNote(id: string | null) {
+  return useQuery({
+    queryKey: noteKey(id ?? ""),
+    queryFn: () => fetchNote(id!),
+    enabled: !!id,
+    staleTime: 60_000,
+  });
+}
+
+/** Contents of a few notes (e.g. backlink sources) for context lines. */
+export async function fetchNoteContents(ids: string[]): Promise<Map<string, string>> {
+  if (!ids.length) return new Map();
+  const { data, error } = await supabase.from("thought_notes").select("id,content").in("id", ids);
+  if (error) throw error;
+  return new Map((data ?? []).map((r) => [r.id, r.content]));
+}
+
+export interface ListParams {
+  view: "inbox" | "all" | "archive";
+  q: string;
+  themeIds: string[] | null;
+  tagId: string | null;
+  type: string | null;
+  sourceId: string | null;
+  sort: "updated" | "created" | "title";
+}
+export const LIST_PAGE = 50;
+
+/** One page of note ids, filtered/searched/sorted in the database (RLS applies). */
+export async function listNoteIds(p: ListParams, offset: number) {
+  const { data, error } = await supabase.rpc("thought_list_notes", {
+    p_view: p.view,
+    p_q: p.q.trim() || null,
+    p_theme_ids: p.themeIds,
+    p_tag_id: p.tagId,
+    p_type: p.type,
+    p_source_id: p.sourceId,
+    p_sort: p.sort,
+    p_limit: LIST_PAGE,
+    p_offset: offset,
+  });
+  if (error) throw error;
+  const rows = data ?? [];
+  return { ids: rows.map((r) => r.id), total: rows.length ? Number(rows[0].total) : 0, offset };
 }
 
 export async function markOpened(id: string) {

@@ -1,11 +1,14 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
+import { useInfiniteQuery } from "@tanstack/react-query";
 import { Pin, SlidersHorizontal, X } from "lucide-react";
 import { formatDistanceToNowStrict } from "date-fns";
 import { TypeDot } from "./bits";
 import { WIKI_RE, displayTitle, isUuid } from "@/lib/thoughts/links";
 import {
+  LIST_KEY,
+  LIST_PAGE,
   NOTE_TYPES,
-  isInboxNote,
+  listNoteIds,
   themeDescendants,
   type ThoughtIndex,
   type ThoughtNote,
@@ -31,9 +34,9 @@ export const EMPTY_FILTERS: NoteFilters = {
   sort: "updated",
 };
 
-/** Plain-text body for search and snippets (links shown as titles). */
+/** Plain-text excerpt for snippets (links shown as titles). */
 export function plainText(n: ThoughtNote, index: ThoughtIndex) {
-  return n.content
+  return n.excerpt
     .replace(WIKI_RE, (_w, inner: string) => {
       const [t, alias] = inner.split("|");
       if (alias) return alias;
@@ -45,36 +48,64 @@ export function plainText(n: ThoughtNote, index: ThoughtIndex) {
     .trim();
 }
 
-export function filterNotes(index: ThoughtIndex, view: ListView, f: NoteFilters): ThoughtNote[] {
-  const q = f.q.trim().toLowerCase();
-  const themeSet = f.themeId ? themeDescendants(f.themeId, index.themes) : null;
-  let notes = index.notes.filter((n) => {
-    if (view === "archive" ? !n.archived : n.archived) return false;
-    if (view === "inbox" && !isInboxNote(n, index)) return false;
-    if (themeSet && !(index.themesOfNote.get(n.id) ?? []).some((t) => themeSet.has(t)))
-      return false;
-    if (f.tagId && !(index.tagsOfNote.get(n.id) ?? []).includes(f.tagId)) return false;
-    if (f.type === "__none" ? !!n.note_type : f.type && n.note_type !== f.type) return false;
-    if (
-      f.sourceId &&
-      !(index.sourcesOfNote.get(n.id) ?? []).some((r) => r.source_id === f.sourceId)
-    )
-      return false;
-    if (q) {
-      const refs = (index.sourcesOfNote.get(n.id) ?? [])
-        .map((r) => `${r.quote} ${r.interpretation}`)
-        .join(" ");
-      const hay = `${displayTitle(n)} ${plainText(n, index)} ${refs}`.toLowerCase();
-      if (!q.split(/\s+/).every((w) => hay.includes(w))) return false;
-    }
-    return true;
+function useDebounced<T>(v: T, ms: number) {
+  const [d, setD] = useState(v);
+  useEffect(() => {
+    const t = setTimeout(() => setD(v), ms);
+    return () => clearTimeout(t);
+  }, [v, ms]);
+  return d;
+}
+
+/**
+ * Note list paged from the database (50 at a time). Filters, search and sort
+ * run server-side; rows render from the lightweight index.
+ */
+export function usePagedNotes(index: ThoughtIndex, view: ListView, f: NoteFilters) {
+  const q = useDebounced(f.q, 250);
+  const themeIds = useMemo(
+    () => (f.themeId ? [...themeDescendants(f.themeId, index.themes)] : null),
+    [f.themeId, index.themes],
+  );
+  const params = {
+    view,
+    q,
+    themeIds,
+    tagId: f.tagId || null,
+    type: f.type || null,
+    sourceId: f.sourceId || null,
+    sort: f.sort,
+  };
+  const query = useInfiniteQuery({
+    queryKey: [...LIST_KEY, params],
+    queryFn: ({ pageParam }) => listNoteIds(params, pageParam),
+    initialPageParam: 0,
+    getNextPageParam: (last) =>
+      last.offset + LIST_PAGE < last.total ? last.offset + LIST_PAGE : undefined,
+    staleTime: 15_000,
   });
-  notes = [...notes].sort((a, b) => {
-    if (f.sort === "title") return displayTitle(a).localeCompare(displayTitle(b));
-    if (f.sort === "created") return b.created_at.localeCompare(a.created_at);
-    return b.updated_at.localeCompare(a.updated_at);
-  });
-  return notes;
+  const ids = useMemo(() => {
+    const out: string[] = [];
+    const seen = new Set<string>();
+    for (const p of query.data?.pages ?? [])
+      for (const id of p.ids)
+        if (!seen.has(id)) {
+          seen.add(id);
+          out.push(id);
+        }
+    return out;
+  }, [query.data]);
+  const notes = ids.map((id) => index.noteById.get(id)).filter((n): n is ThoughtNote => !!n);
+  const total = query.data?.pages[0]?.total ?? 0;
+  return {
+    notes,
+    total,
+    loading: query.isLoading,
+    error: query.error,
+    hasMore: !!query.hasNextPage,
+    loadingMore: query.isFetchingNextPage,
+    loadMore: () => void query.fetchNextPage(),
+  };
 }
 
 export function NoteFiltersBar({
@@ -202,21 +233,27 @@ export function NoteFiltersBar({
 }
 
 export function NoteRows({
-  notes,
+  list,
   index,
   activeId,
   onOpen,
   emptyText,
 }: {
-  notes: ThoughtNote[];
+  list: ReturnType<typeof usePagedNotes>;
   index: ThoughtIndex;
   activeId: string | null;
   onOpen: (id: string) => void;
   emptyText: string;
 }) {
-  const [limit, setLimit] = useState(150);
-  const shown = useMemo(() => notes.slice(0, limit), [notes, limit]);
-  if (!notes.length) return <p className="px-1 py-2 text-xs text-muted-foreground">{emptyText}</p>;
+  const { notes: shown, total, hasMore, loadMore, loadingMore, loading, error } = list;
+  if (loading) return <p className="px-1 py-2 text-xs text-muted-foreground">Loading…</p>;
+  if (error)
+    return (
+      <p className="px-1 py-2 text-xs text-destructive">
+        Could not load notes: {error instanceof Error ? error.message : String(error)}
+      </p>
+    );
+  if (!shown.length) return <p className="px-1 py-2 text-xs text-muted-foreground">{emptyText}</p>;
   return (
     <ul>
       {shown.map((n) => {
@@ -250,14 +287,15 @@ export function NoteRows({
           </li>
         );
       })}
-      {notes.length > limit && (
+      {hasMore && (
         <li>
           <button
             type="button"
-            onClick={() => setLimit(limit + 150)}
+            onClick={loadMore}
+            disabled={loadingMore}
             className="w-full py-2 text-xs label-caps text-muted-foreground hover:text-foreground"
           >
-            Show more ({notes.length - limit})
+            {loadingMore ? "Loading…" : `Load more (${total - shown.length})`}
           </button>
         </li>
       )}
