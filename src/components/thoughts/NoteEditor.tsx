@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useQueryClient } from "@tanstack/react-query";
 import { Archive, ArchiveRestore, Eye, Pencil, Pin, PinOff, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { format } from "date-fns";
@@ -33,28 +34,48 @@ import {
   usePatchThoughts,
   useRefreshThoughts,
   type ThoughtIndex,
+  noteKey,
+  toMeta,
   type ThoughtNote,
+  type ThoughtNoteFull,
 } from "@/lib/thoughts/data";
 
 type SaveState = "saved" | "dirty" | "saving" | "error";
 
 interface Props {
+  /** Live metadata from the index (type, pin, archive, title). */
   note: ThoughtNote;
+  /** Full row loaded for this note; its content seeds the editor. */
+  full: ThoughtNoteFull;
   index: ThoughtIndex;
   onOpenNote: (id: string) => void;
   onDeleted: () => void;
   focusMode: boolean;
 }
 
-export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Props) {
+export function NoteEditor({ note, full, index, onOpenNote, onDeleted, focusMode }: Props) {
   const patch = usePatchThoughts();
   const refresh = useRefreshThoughts();
+  const qc = useQueryClient();
   const titleMap = useRef(new Map<string, string>());
-  const [title, setTitle] = useState(note.title);
+  // Last content known to be stored in the database for this note.
+  const [content, setContent] = useState(full.content);
+  const contentRef = useRef(full.content);
+  const [title, setTitle] = useState(full.title);
   const [text, setText] = useState(() =>
-    toEditorText(note.content, index.noteById, titleMap.current),
+    toEditorText(full.content, index.noteById, titleMap.current),
   );
-  const [mode, setMode] = useState<"edit" | "read">(note.content.trim() ? "read" : "edit");
+  const [mode, setMode] = useState<"edit" | "read">(full.content.trim() ? "read" : "edit");
+
+  /** Record a saved row in both caches (index metadata + this note's full row). */
+  const stored = (row: ThoughtNoteFull) => {
+    contentRef.current = row.content;
+    setContent(row.content);
+    qc.setQueryData(noteKey(row.id), row);
+    patch((d) => ({ ...d, notes: d.notes.map((x) => (x.id === row.id ? toMeta(row) : x)) }));
+  };
+  const storedRef = useRef(stored);
+  storedRef.current = stored;
   const [saveState, setSaveState] = useState<SaveState>("saved");
   const [confirmDelete, setConfirmDelete] = useState(false);
 
@@ -70,8 +91,8 @@ export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Pr
     if (saving.current) await saving.current;
     dirty.current = false;
     const { title: t, text: body, note: n, index: idx } = latest.current;
-    const stored = toStoredText(body, idx.notes, titleMap.current);
-    const changed = t !== n.title || stored !== n.content;
+    const storedText = toStoredText(body, idx.notes, titleMap.current);
+    const changed = t !== n.title || storedText !== contentRef.current;
     if (!changed) {
       setSaveState("saved");
       return;
@@ -79,9 +100,9 @@ export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Pr
     setSaveState("saving");
     const run = (async () => {
       try {
-        const row = await updateNote(n.id, { title: t, content: stored });
-        patch((d) => ({ ...d, notes: d.notes.map((x) => (x.id === row.id ? row : x)) }));
-        const linksChanged = await syncInlineLinks(n.id, stored, idx.links);
+        const row = await updateNote(n.id, { title: t, content: storedText });
+        storedRef.current(row);
+        const linksChanged = await syncInlineLinks(n.id, storedText, idx.links);
         if (linksChanged) await refresh();
         setSaveState(dirty.current ? "dirty" : "saved");
       } catch (err) {
@@ -93,7 +114,7 @@ export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Pr
     saving.current = run;
     await run;
     saving.current = null;
-  }, [patch, refresh]);
+  }, [refresh]);
 
   const scheduleSave = useCallback(() => {
     dirty.current = true;
@@ -125,7 +146,7 @@ export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Pr
 
   const createLinkedNote = async (t: string) => {
     const created = await createNote({ title: t });
-    patch((d) => ({ ...d, notes: [created, ...d.notes] }));
+    patch((d) => ({ ...d, notes: [toMeta(created), ...d.notes] }));
     return created;
   };
 
@@ -133,17 +154,13 @@ export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Pr
   const createFromLink = async (t: string) => {
     try {
       const created = await createLinkedNote(t);
-      const notes = [created, ...index.notes];
+      const notes = [toMeta(created), ...index.notes];
       const map = new Map(titleMap.current);
       map.set(t.toLowerCase(), created.id);
-      const stored = toStoredText(
-        toEditorText(note.content, index.noteById, new Map()),
-        notes,
-        map,
-      );
-      const row = await updateNote(note.id, { content: stored });
-      patch((d) => ({ ...d, notes: d.notes.map((x) => (x.id === row.id ? row : x)) }));
-      await syncInlineLinks(note.id, stored, index.links);
+      const next = toStoredText(toEditorText(content, index.noteById, new Map()), notes, map);
+      const row = await updateNote(note.id, { content: next });
+      stored(row);
+      await syncInlineLinks(note.id, next, index.links);
       await refresh();
       onOpenNote(created.id);
     } catch (err) {
@@ -152,15 +169,12 @@ export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Pr
   };
 
   const toggleCheckbox = async (line: number) => {
-    const next = toggleCheckboxAtLine(note.content, line);
-    if (next === note.content) return;
-    patch((d) => ({
-      ...d,
-      notes: d.notes.map((x) => (x.id === note.id ? { ...x, content: next } : x)),
-    }));
+    const next = toggleCheckboxAtLine(content, line);
+    if (next === content) return;
+    setContent(next);
     setText(toEditorText(next, index.noteById, titleMap.current));
     try {
-      await updateNote(note.id, { content: next });
+      stored(await updateNote(note.id, { content: next }));
     } catch {
       toast.error("Could not save checklist");
       refresh();
@@ -190,7 +204,7 @@ export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Pr
   };
 
   const typeColor = noteColor(note.note_type);
-  const storedPreview = mode === "read" ? note.content : "";
+  const storedPreview = mode === "read" ? content : "";
 
   return (
     <div className={`mx-auto w-full ${focusMode ? "max-w-3xl" : "max-w-4xl"} px-4 sm:px-8 py-6`}>
@@ -278,7 +292,7 @@ export function NoteEditor({ note, index, onOpenNote, onDeleted, focusMode }: Pr
             onLinkPicked={(label, id) => titleMap.current.set(label.toLowerCase(), id)}
             onCreateNote={createLinkedNote}
             onUploadImage={(f) => uploadThoughtImage(f, note.id)}
-            autoFocus={!note.content && !!note.title}
+            autoFocus={!content && !!note.title}
           />
         ) : (
           <div onDoubleClick={() => setMode("edit")}>

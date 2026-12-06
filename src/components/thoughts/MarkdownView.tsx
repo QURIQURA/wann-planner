@@ -66,7 +66,7 @@ function TaskCheckbox({
 export function NotePreviewCard({ note }: { note: ThoughtNote | undefined }) {
   if (!note) return <p className="text-xs text-muted-foreground">This note was deleted.</p>;
   const meta = noteTypeMeta(note.note_type);
-  const body = note.content
+  const body = note.excerpt
     .replace(/\[\[([0-9a-f-]{36})(\|[^\]]*)?\]\]/gi, "…")
     .replace(/[#>*_`]/g, "")
     .trim();

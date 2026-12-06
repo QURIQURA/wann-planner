@@ -3,7 +3,13 @@ import { useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { displayTitle } from "@/lib/thoughts/links";
-import { THOUGHTS_KEY, createNote, noteColor, type ThoughtNote } from "@/lib/thoughts/data";
+import {
+  LIST_KEY,
+  THOUGHTS_KEY,
+  createNote,
+  noteColor,
+  type ThoughtNote,
+} from "@/lib/thoughts/data";
 
 export function TypeDot({ type, size = 8 }: { type: string | null | undefined; size?: number }) {
   return (
@@ -42,7 +48,7 @@ export function NotePicker({
       .filter((n) => !excludeIds.includes(n.id))
       .map((n) => ({ n, t: displayTitle(n) }))
       .filter(
-        ({ t, n }) => !s || t.toLowerCase().includes(s) || n.content.toLowerCase().includes(s),
+        ({ t, n }) => !s || t.toLowerCase().includes(s) || n.excerpt.toLowerCase().includes(s),
       )
       .slice(0, 30);
   }, [notes, excludeIds, q]);
@@ -152,7 +158,10 @@ export function QuickCaptureBox({
     try {
       const note = await createNote({ content });
       setText("");
-      await qc.invalidateQueries({ queryKey: THOUGHTS_KEY });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: THOUGHTS_KEY }),
+        qc.invalidateQueries({ queryKey: LIST_KEY }),
+      ]);
       toast.success("Saved to Inbox");
       onSaved?.(note);
     } catch (err) {

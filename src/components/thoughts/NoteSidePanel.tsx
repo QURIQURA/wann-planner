@@ -1,4 +1,5 @@
 import { useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import { ChevronDown, ChevronRight, Plus, Trash2, X } from "lucide-react";
 import { toast } from "sonner";
 import { NotePicker, SectionTitle, TypeDot } from "./bits";
@@ -8,6 +9,7 @@ import {
   RELATIONSHIP_TYPES,
   SOURCE_TYPES,
   addNoteSource,
+  fetchNoteContents,
   createNote,
   createSource,
   deleteLink,
@@ -16,6 +18,7 @@ import {
   updateLink,
   updateNoteSource,
   upsertLink,
+  toMeta,
   usePatchThoughts,
   useRefreshThoughts,
   type ThoughtIndex,
@@ -37,6 +40,14 @@ export function NoteSidePanel({ note, index, onOpenNote, onOpenSource }: Props) 
   const outgoing = index.outgoing.get(note.id) ?? [];
   const incoming = index.incoming.get(note.id) ?? [];
   const refs = index.sourcesOfNote.get(note.id) ?? [];
+  // Only the notes that link here are fetched in full, for their context lines.
+  const incomingIds = incoming.map((l) => l.source_note_id).sort();
+  const backlinkContents = useQuery({
+    queryKey: ["thought-backlink-context", note.id, incomingIds.join(",")],
+    queryFn: () => fetchNoteContents(incomingIds),
+    enabled: incomingIds.length > 0,
+    staleTime: 30_000,
+  });
 
   const related = useMemo(() => {
     const outgoing = index.outgoing.get(note.id) ?? [];
@@ -86,7 +97,7 @@ export function NoteSidePanel({ note, index, onOpenNote, onOpenSource }: Props) 
               onPick={(n) => void addLink(n)}
               onCreate={async (title) => {
                 const created = await createNote({ title });
-                patch((d) => ({ ...d, notes: [created, ...d.notes] }));
+                patch((d) => ({ ...d, notes: [toMeta(created), ...d.notes] }));
                 await addLink(created);
                 return created;
               }}
@@ -135,6 +146,7 @@ export function NoteSidePanel({ note, index, onOpenNote, onOpenSource }: Props) 
               otherId={l.source_note_id}
               index={index}
               onOpenNote={onOpenNote}
+              sourceContent={backlinkContents.data?.get(l.source_note_id)}
               incoming
               editable
             />
@@ -182,6 +194,7 @@ function LinkRow({
   onOpenNote,
   incoming,
   editable,
+  sourceContent,
 }: {
   link: ThoughtLink;
   otherId: string;
@@ -189,6 +202,8 @@ function LinkRow({
   onOpenNote: (id: string) => void;
   incoming?: boolean;
   editable?: boolean;
+  /** Full text of the linking note, for the backlink context line. */
+  sourceContent?: string;
 }) {
   const refresh = useRefreshThoughts();
   const [open, setOpen] = useState(false);
@@ -196,11 +211,7 @@ function LinkRow({
   const other = index.noteById.get(otherId);
   const rel = relationshipLabel(link.relationship_type);
   const ctx = incoming
-    ? linkContext(
-        index.noteById.get(link.source_note_id)?.content ?? "",
-        link.target_note_id,
-        index.noteById,
-      )
+    ? linkContext(sourceContent ?? "", link.target_note_id, index.noteById)
     : null;
   if (other?.archived) return null;
 
