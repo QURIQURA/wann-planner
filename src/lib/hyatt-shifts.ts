@@ -41,6 +41,27 @@ export function shiftsOnDate(date: string, weekly: WorkBlock[], overrides: WorkO
   }
   return mergeIntervals(intervals);
 }
+/**
+ * Replace a date's effective shifts with `next`, keeping other dates untouched.
+ * Routine shifts for that weekday are switched off first, then each shift in
+ * `next` is added, so shiftsOnDate(date, ...) returns exactly `next` (merged).
+ */
+export function setDateShifts(
+  date: string, weekly: WorkBlock[], overrides: WorkOverride[],
+  next: Pick<WorkBlock,'start'|'end'>[]
+): WorkOverride[] {
+  const day = new Date(date+'T12:00:00').getDay();
+  const others = overrides.filter(o => o.date !== date);
+  const off = weekly.filter(w => w.day === day && validateWorkBlock(w))
+    .map(w => ({date,start:w.start,end:w.end,off:true}));
+  const add = next.filter(s => validShift(s.start,s.end)).map(s => ({date,start:s.start,end:s.end}));
+  return [...others,...off,...add];
+}
+/** 30-minute options for a time picker, 0..24. */
+export const HALF_HOURS: number[] = Array.from({length:49},(_,i)=>i/2);
+export function formatHour(h: number): string {
+  return `${String(Math.floor(h)).padStart(2,'0')}:${h%1?'30':'00'}`;
+}
 /** Overlay automatic Lach care only over otherwise unassigned hours during Hyatt. */
 export function effectiveCareSlots(
   care: CareSlot[], shifts: Pick<WorkBlock,'start'|'end'>[],

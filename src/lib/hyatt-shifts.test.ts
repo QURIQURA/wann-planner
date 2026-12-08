@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { effectiveCareSlots, shiftsOnDate, validShift } from './hyatt-shifts.ts';
+import { effectiveCareSlots, formatHour, setDateShifts, shiftsOnDate, validShift } from './hyatt-shifts.ts';
 
 test('30-minute boundaries and invalid shifts', () => {
   assert.equal(validShift(14.5,20),true);
@@ -32,4 +32,27 @@ test('Hyatt auto care fills only Unassigned; Sage remains unchanged', () => {
 test('manual care beats Hyatt auto care', () => {
   assert.deepEqual(effectiveCareSlots([{start:8,end:20,carer:'Youn'}],[{start:10,end:18}]),
     [{start:8,end:20,carer:'Youn'}]);
+});
+
+test('editing one date shift changes only that shift and keeps others', () => {
+  const date='2027-01-10';
+  const others=[{date:'2026-11-24',start:8,end:14}];
+  const added=setDateShifts(date,[],others,[{start:10,end:18}]);
+  assert.deepEqual(shiftsOnDate(date,[],added),[{day:0,start:10,end:18}]);
+  // edit 10-18 -> 07:30-15:30
+  const edited=setDateShifts(date,[],added,[{start:7.5,end:15.5}]);
+  assert.deepEqual(shiftsOnDate(date,[],edited),[{day:0,start:7.5,end:15.5}]);
+  assert.deepEqual(edited.filter(o=>o.date!==date),others);
+  // add a second shift alongside
+  const two=setDateShifts(date,[],edited,[{start:7.5,end:15.5},{start:19,end:22}]);
+  assert.deepEqual(shiftsOnDate(date,[],two),[{day:0,start:7.5,end:15.5},{day:0,start:19,end:22}]);
+});
+test('date shifts replace the weekly routine for that date only', () => {
+  const weekly=[{day:4,start:10,end:18}];
+  const o=setDateShifts('2026-11-26',weekly,[],[{start:7.5,end:15.5}]);
+  assert.deepEqual(shiftsOnDate('2026-11-26',weekly,o),[{day:4,start:7.5,end:15.5}]);
+  assert.deepEqual(shiftsOnDate('2026-12-03',weekly,o),[{day:4,start:10,end:18}]);
+  assert.deepEqual(shiftsOnDate('2026-11-26',weekly,setDateShifts('2026-11-26',weekly,[],[])),[]);
+  assert.equal(formatHour(7.5),'07:30');
+  assert.equal(formatHour(24),'24:00');
 });
