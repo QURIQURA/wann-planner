@@ -2,6 +2,8 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useChildcareSync } from '@/lib/use-childcare-sync';
 import { effectiveCareSlots, validShift } from '@/lib/hyatt-shifts';
+import { versionEndDate, versionIndexForDate } from '@/lib/childcare-routine';
+import { todayLocalStr } from '@/lib/wann-data';
 
 export const Route = createFileRoute('/_authenticated/childcare')({ component: ChildcareSchedule });
 type Carer = 'Youn' | 'Lach' | 'Childcare' | 'Shared' | 'Unassigned';
@@ -15,7 +17,20 @@ const defaults: Block[] = days.flatMap((_,day) => {
   return [{day,start:8,end:10,carer:'Unassigned' as Carer},{day,start:10,end:16,carer:'Childcare' as Carer},{day,start:16,end:20,carer:'Unassigned' as Carer}];
 });
 function ChildcareSchedule(){
- const {weekly:blocks,workWeekly,ready,error,saveWeekly,saveWorkWeekly}=useChildcareSync();
+ const {weekly:baseBlocks,weeklyVersions,addWeeklyVersion,deleteWeeklyVersion,workWeekly,ready,error,saveWeekly,saveWorkWeekly}=useChildcareSync();
+ // Issue #23: which routine is being edited. undefined = the one in effect today, null = base routine, date = dated version.
+ const today=todayLocalStr();
+ const [routinePick,setRoutinePick]=useState<string|null|undefined>(undefined);
+ const [newFrom,setNewFrom]=useState('');
+ const todayIdx=versionIndexForDate(today,weeklyVersions);
+ const wanted=routinePick===undefined?(weeklyVersions[todayIdx]?.from??null):routinePick;
+ const selIdx=wanted?weeklyVersions.findIndex(v=>v.from===wanted):-1;
+ const selFrom=selIdx>=0?weeklyVersions[selIdx].from:null;
+ const blocks=(selIdx>=0?weeklyVersions[selIdx].weekly:baseBlocks) as Block[];
+ const saveRoutine=(next:Block[])=>selFrom?addWeeklyVersion(selFrom,next):saveWeekly(next);
+ const routineLabel=(idx:number)=>{const end=versionEndDate(idx,weeklyVersions);const from=idx<0?null:weeklyVersions[idx].from;return from?`From ${from}${end?` to ${end}`:' onwards'}`:(end?`Until ${end}`:'Every week')};
+ const startRoutine=()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(newFrom))return;void addWeeklyVersion(newFrom,blocks).then(()=>setRoutinePick(newFrom));setNewFrom('')};
+ const removeRoutine=()=>{if(!selFrom)return;if(!window.confirm(`Delete the routine starting ${selFrom}? Those weeks go back to the previous routine.`))return;void deleteWeeklyVersion(selFrom).then(()=>setRoutinePick(undefined))};
  const [shiftDay,setShiftDay]=useState(4);
  const [shiftStart,setShiftStart]=useState(10);
  const [shiftEnd,setShiftEnd]=useState(18);
@@ -24,7 +39,7 @@ function ChildcareSchedule(){
  const removeShift=(index:number)=>void saveWorkWeekly(workWeekly.filter((_,i)=>i!==index));
  const [selected,setSelected]=useState<{day:number;hour:number}|null>(null);
  const [draftCarer,setDraftCarer]=useState<Carer>('Unassigned');
- const setBlocks=(updater:((prev:Block[])=>Block[])|Block[])=>{const next=typeof updater==='function'?updater(blocks):updater;void saveWeekly(next)};
+ const setBlocks=(updater:((prev:Block[])=>Block[])|Block[])=>{const next=typeof updater==='function'?updater(blocks):updater;void saveRoutine(next)};
  const choose=(day:number,hour:number)=>{const current=blocks.find(b=>b.day===day&&b.start<=hour&&b.end>hour);setSelected({day,hour});setDraftCarer(current?.carer??'Unassigned')};
  const apply=()=>{
   if(!selected)return;
@@ -50,6 +65,13 @@ function ChildcareSchedule(){
  return <main className="mx-auto max-w-6xl p-4 md:p-8 space-y-5">
  {!ready&&<p className="text-sm">Loading synced childcare schedule…</p>}{error&&<p role="alert" className="text-sm text-red-600">Sync error: {error}</p>}
  <header><h1 className="text-2xl font-semibold">Weekly childcare schedule</h1><p className="text-sm text-muted-foreground">Sunday–Saturday · edit each coloured block's carer and time. Changes sync to your Supabase account.</p></header>
+ <section className="border rounded-lg p-3 space-y-2" aria-label="Routine period">
+  <div className="flex flex-wrap gap-2 items-center text-sm"><span className="text-xs text-muted-foreground">Routine</span>
+   {[-1,...weeklyVersions.map((_,i)=>i)].map(idx=><button type="button" key={idx} onClick={()=>setRoutinePick(idx<0?null:weeklyVersions[idx].from)} className={`rounded-full border px-3 py-1 text-xs ${idx===selIdx?'bg-foreground text-background':''}`}>{routineLabel(idx)}{idx===todayIdx?' · now':''}</button>)}
+  </div>
+  <div className="flex flex-wrap gap-2 items-center text-xs"><label className="flex items-center gap-2">New routine from <input aria-label="New routine start date" type="date" className="border rounded p-1 bg-background" value={newFrom} onChange={e=>setNewFrom(e.target.value)}/></label><button type="button" disabled={!newFrom} onClick={startRoutine} className="border rounded px-3 py-1 disabled:opacity-40">Start (copy of shown routine)</button>{selFrom&&<button type="button" onClick={removeRoutine} className="ml-auto underline text-red-600">Delete this routine</button>}</div>
+  <p className="text-xs text-muted-foreground">Editing: <strong>{routineLabel(selIdx)}</strong>. Edits apply only to the weeks in this period; earlier and later periods keep their own routine.</p>
+ </section>
  <div className="flex flex-wrap gap-4 text-sm">{(Object.keys(colours) as Carer[]).map(c=><span key={c} className="flex items-center gap-2"><i style={{background:colours[c]}} className="w-3 h-3 rounded-sm"/>{c}</span>)}</div>
  <div className="overflow-x-auto"><div className="grid min-w-[780px] gap-1" style={{gridTemplateColumns:'70px repeat(7,minmax(0,1fr))'}}>
  <div className="text-xs text-muted-foreground">Time</div>{days.map(d=><div key={d} className="text-center text-xs font-semibold">{d}</div>)}
