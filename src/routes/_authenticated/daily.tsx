@@ -60,7 +60,7 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
   type Carer = 'Youn' | 'Lach' | 'Childcare' | 'Shared' | 'Unassigned';
   type Block = { day: number; start: number; end: number; carer: Carer };
   type Override = { date:string; start:number; end:number; carer:Carer };
-  const {weeklyOn,saveWeeklyOn,overrides,workWeekly,workOverrides,ready,error,saveOverrides}=useChildcareSync();
+  const {weeklyOn,saveWeeklyOn,overrides,workWeeklyOn,workOverrides,ready,error,saveOverrides}=useChildcareSync();
   // Issue #23: the routine in effect on this date (dated versions), not always the base routine.
   const blocks=weeklyOn(date) as Block[];
   const [editing,setEditing] = useState<number|null>(null);
@@ -78,7 +78,8 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
   };
   const routine = blocks.filter(b=>b.day===day).sort((a,b)=>a.start-b.start);
   const dateOverrides = overrides.filter(o=>o.date===date);
-  const dayShifts=shiftsOnDate(date,workWeekly,workOverrides);
+  // Issue #25: Hyatt shifts from the shift routine in effect on this date.
+  const dayShifts=shiftsOnDate(date,workWeeklyOn(date),workOverrides);
   const hours = Array.from({length:24},(_,hour)=>{
     const routineCarer = routine.find(b=>b.start<=hour&&b.end>hour)?.carer ?? 'Unassigned';
     const override = dateOverrides.find(o=>o.start<=hour&&o.end>hour);
@@ -159,7 +160,9 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
 
 /** A distinct Hyatt row in the existing Daily Timeline frame. */
 function HyattDayRow({date}:{date:string}) {
-  const {workWeekly,workOverrides,ready,error,saveWorkWeekly,saveWorkOverrides}=useChildcareSync();
+  const {workWeeklyOn,workOverrides,ready,error,saveWorkWeeklyOn,saveWorkOverrides}=useChildcareSync();
+  // Issue #25: the Hyatt shift routine in effect on this date (dated versions), not always the base one.
+  const workWeekly=workWeeklyOn(date);
   const [editing,setEditing]=useState(false);
   const [start,setStart]=useState(10);
   const [end,setEnd]=useState(18);
@@ -179,7 +182,7 @@ function HyattDayRow({date}:{date:string}) {
       // Update the recurring shift being edited and any routine shift it overlaps.
       const next=workWeekly.filter(w=>w.day!==day||(!same(w)&&(off||w.end<=start||w.start>=end)));
       if(!off)next.push({day,start,end});
-      await saveWorkWeekly(next);
+      await saveWorkWeeklyOn(date,next);
     }else{
       // Change only this shift (or add a new one) and keep the date's other shifts.
       const kept=shifts.filter(s=>!same(s)).map(s=>({start:s.start,end:s.end}));

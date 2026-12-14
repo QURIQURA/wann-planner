@@ -3,9 +3,11 @@
  * `weekly` on childcare_schedules is the base routine; each version in
  * `weekly_versions` replaces it from its `from` date (inclusive) onward,
  * until a later version starts. Dates are local YYYY-MM-DD strings.
+ * Hyatt shifts (`work_weekly` / `work_weekly_versions`, Issue #25) use the same rules.
  */
 export type RoutineCarer = "Youn" | "Lach" | "Childcare" | "Shared" | "Unassigned";
 export type RoutineBlock = { day: number; start: number; end: number; carer: RoutineCarer };
+
 export type WeeklyVersion = { from: string; weekly: RoutineBlock[] };
 
 export const isIsoDate = (s: unknown): s is string => {
@@ -19,23 +21,28 @@ export const isIsoDate = (s: unknown): s is string => {
   );
 };
 
+/** A weekly routine of any block type that applies from `from` (inclusive). */
+export type DatedVersion<T> = { from: string; weekly: T[] };
+
 /** Valid versions, sorted by start date, one per date (last one wins). */
-export function normalizeVersions(versions: unknown): WeeklyVersion[] {
+export function normalizeDatedVersions<T>(versions: unknown): DatedVersion<T>[] {
   if (!Array.isArray(versions)) return [];
-  const byDate = new Map<string, WeeklyVersion>();
+  const byDate = new Map<string, DatedVersion<T>>();
   for (const v of versions) {
-    if (v && isIsoDate((v as WeeklyVersion).from) && Array.isArray((v as WeeklyVersion).weekly)) {
-      byDate.set((v as WeeklyVersion).from, {
-        from: (v as WeeklyVersion).from,
-        weekly: (v as WeeklyVersion).weekly,
-      });
+    const dv = v as DatedVersion<T>;
+    if (v && isIsoDate(dv.from) && Array.isArray(dv.weekly)) {
+      byDate.set(dv.from, { from: dv.from, weekly: dv.weekly });
     }
   }
   return [...byDate.values()].sort((a, b) => a.from.localeCompare(b.from));
 }
 
+export function normalizeVersions(versions: unknown): WeeklyVersion[] {
+  return normalizeDatedVersions<RoutineBlock>(versions);
+}
+
 /** Index of the version effective on `date`, or -1 for the base routine. */
-export function versionIndexForDate(date: string, versions: WeeklyVersion[]): number {
+export function versionIndexForDate(date: string, versions: { from: string }[]): number {
   let idx = -1;
   versions.forEach((v, i) => {
     if (v.from <= date) idx = i;
@@ -55,20 +62,20 @@ export function weeklyForDate<T>(
 }
 
 /** Add (or replace) the version starting on `from`. */
-export function upsertVersion(
-  versions: WeeklyVersion[],
+export function upsertVersion<T>(
+  versions: DatedVersion<T>[],
   from: string,
-  weekly: RoutineBlock[],
-): WeeklyVersion[] {
-  return normalizeVersions([...versions.filter((v) => v.from !== from), { from, weekly }]);
+  weekly: T[],
+): DatedVersion<T>[] {
+  return normalizeDatedVersions<T>([...versions.filter((v) => v.from !== from), { from, weekly }]);
 }
 
-export function removeVersion(versions: WeeklyVersion[], from: string): WeeklyVersion[] {
+export function removeVersion<T>(versions: DatedVersion<T>[], from: string): DatedVersion<T>[] {
   return versions.filter((v) => v.from !== from);
 }
 
 /** Last date the routine at `index` (-1 = base) applies, or null if open-ended. */
-export function versionEndDate(index: number, versions: WeeklyVersion[]): string | null {
+export function versionEndDate(index: number, versions: { from: string }[]): string | null {
   const next = versions[index + 1];
   if (!next) return null;
   const d = new Date(next.from + "T12:00:00");
