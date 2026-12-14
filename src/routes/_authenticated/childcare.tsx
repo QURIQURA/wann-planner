@@ -53,8 +53,10 @@ function ChildcareSchedule(){
  const [draftCarer,setDraftCarer]=useState<Carer>('Unassigned');
  const setBlocks=(updater:((prev:Block[])=>Block[])|Block[])=>{const next=typeof updater==='function'?updater(blocks):updater;void saveRoutine(next)};
  const choose=(day:number,hour:number)=>{const current=blocks.find(b=>b.day===day&&b.start<=hour&&b.end>hour);setSelected({day,hour});setDraftCarer(current?.carer??'Unassigned')};
- const apply=()=>{
+ // Choosing a carer saves right away (no Apply button); the panel stays open for further changes.
+ const apply=(carer:Carer)=>{
   if(!selected)return;
+  setDraftCarer(carer);
   const {day,hour}=selected;
   setBlocks(prev=>{
    const next:Block[]=[];
@@ -63,13 +65,12 @@ function ChildcareSchedule(){
     if(b.start<hour)next.push({...b,end:hour});
     if(b.end>hour+1)next.push({...b,start:hour+1});
    }
-   next.push({day,start:hour,end:hour+1,carer:draftCarer});
+   next.push({day,start:hour,end:hour+1,carer});
    next.sort((a,b)=>a.day-b.day||a.start-b.start);
    const merged:Block[]=[];
    for(const b of next){const last=merged[merged.length-1];if(last&&last.day===b.day&&last.end===b.start&&last.carer===b.carer)last.end=b.end;else merged.push({...b})}
    return merged;
   });
-  setSelected(null);
  };
  const update=(index:number,patch:Partial<Block>)=>setBlocks(prev=>prev.map((b,i)=>i===index?{...b,...patch}:b));
  const add=(day:number)=>setBlocks(prev=>[...prev,{day,start:8,end:12,carer:'Unassigned'}]);
@@ -91,8 +92,8 @@ function ChildcareSchedule(){
  </div></div>
  {selected&&<div className="sticky bottom-3 z-20 border border-border bg-background rounded-xl p-3 shadow-xl space-y-3">
   <div className="flex items-center justify-between"><strong className="text-sm">{days[selected.day]} · {String(selected.hour).padStart(2,'0')}:00–{String(selected.hour+1).padStart(2,'0')}:00</strong><button aria-label="Close editor" onClick={()=>setSelected(null)}>×</button></div>
-  <div className="flex gap-2"><select aria-label="Choose carer" value={draftCarer} onChange={e=>setDraftCarer(e.target.value as Carer)} className="flex-1 min-w-0 rounded-lg border border-border bg-background px-3 py-2">{(Object.keys(colours) as Carer[]).map(c=><option key={c} value={c}>{c}</option>)}</select><button onClick={apply} className="rounded-full bg-foreground text-background px-5 py-2 font-medium">Apply</button></div>
-  <p className="text-xs text-muted-foreground">Changes apply to the selected one-hour block only.</p>
+  <div className="flex gap-2"><select aria-label="Choose carer" value={draftCarer} onChange={e=>apply(e.target.value as Carer)} className="flex-1 min-w-0 rounded-lg border border-border bg-background px-3 py-2">{(Object.keys(colours) as Carer[]).map(c=><option key={c} value={c}>{c}</option>)}</select></div>
+  <p className="text-xs text-muted-foreground">Saved as soon as you choose. Changes apply to the selected one-hour block only.</p>
  </div>}
  <section className="border rounded-lg p-3 space-y-3"><h2 className="font-semibold">Yeon · Hyatt shifts <span className="text-xs font-normal" style={{color:'#3070C7'}}>■</span></h2>
  <div className="flex flex-wrap gap-2 items-center text-sm" aria-label="Hyatt shift routine period"><span className="text-xs text-muted-foreground">Shift routine</span>
