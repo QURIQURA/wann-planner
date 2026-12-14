@@ -31,6 +31,11 @@ do $$ declare r jsonb; d jsonb; begin
   -- Tue 2027-01-19: version has no Tuesday blocks => no carer recorded (version replaces the whole week)
   select x into d from jsonb_array_elements(r->'days') x where x->>'date'='2027-01-19';
   assert not exists (select 1 from jsonb_array_elements(d->'segments') s where s->>'carer' is not null and s->>'reason'<>'planner_task'), d::text;
+  -- half-hour care block: 07:30-18:00 Childcare on Fri 2027-01-22 starts exactly at 07:30
+  update public.childcare_schedules set weekly_versions = '[{"from":"2027-01-18","weekly":[{"day":5,"start":7.5,"end":18,"carer":"Childcare"}]}]';
+  select x into d from jsonb_array_elements((public.pilot_availability('2027-01-22','2027-01-22'))->'days') x;
+  assert exists (select 1 from jsonb_array_elements(d->'segments') s where s->>'carer'='Childcare' and s->>'start'='07:30'), d::text;
+  assert not exists (select 1 from jsonb_array_elements(d->'segments') s where s->>'carer'='Childcare' and s->>'start'<'07:30'), d::text;
   raise notice 'weekly_versions scratch test passed';
 end $$;
 rollback;

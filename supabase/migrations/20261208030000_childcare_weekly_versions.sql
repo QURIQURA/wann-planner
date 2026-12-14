@@ -5,7 +5,8 @@ alter table public.childcare_schedules
   add column if not exists weekly_versions jsonb not null default '[]'::jsonb;
 comment on column public.childcare_schedules.weekly_versions is 'Dated weekly routines [{from,weekly:[{day,start,end,carer}]}]; latest from<=date wins, else weekly';
 
--- pilot_availability: same contract and output; the carer routine is now the one effective on each date.
+-- pilot_availability: same contract and output; the carer routine is now the one effective on each date,
+-- and carers are looked up per 15-minute slot so half-hour care blocks (e.g. 07:30) are exact.
 create or replace function public.pilot_availability(
   p_from date,
   p_to date,
@@ -55,10 +56,10 @@ begin
       'date', to_char(v_day, 'YYYY-MM-DD'),
       'segments', coalesce((
         with
-        -- Effective carer per hour: first matching date override wins, else the weekly routine
+        -- Effective carer per 15-minute slot (so half-hour care times like 07:30 count): first matching date override wins, else the weekly routine
         -- effective on v_day (sorted by start, first match), else null (nothing recorded). Same lookup order as daily.tsx.
         hours as (
-          select h,
+          select s, h,
             (select o.value->>'carer' from jsonb_array_elements(v_overrides) with ordinality o(value, ord)
               where o.value->>'date' = to_char(v_day, 'YYYY-MM-DD')
                 and (o.value->>'start')::numeric <= h and (o.value->>'end')::numeric > h
@@ -67,16 +68,16 @@ begin
               where (w.value->>'day')::int = extract(dow from v_day)::int
                 and (w.value->>'start')::numeric <= h and (w.value->>'end')::numeric > h
               order by (w.value->>'start')::numeric, w.ord limit 1) as routine_carer
-          from generate_series(0, 23) h
+          from (select s, s / 4.0 as h from generate_series(0, 95) s) q
         ),
         care as (
-          select h,
-            coalesce(override_carer, routine_carer) as carer, -- null = nothing recorded for this hour
+          select s,
+            coalesce(override_carer, routine_carer) as carer, -- null = nothing recorded for this slot
             override_carer is not null as is_override
           from hours
         ),
         slots as (
-          select s, start_min,
+          select g.s, start_min,
             c.carer,
             c.is_override,
             -- carer first; the window only turns confirmed Lach / Sage time into check
@@ -92,7 +93,7 @@ begin
             end as care_reason
           from (select s, s * 15 as start_min, s * 15 >= 8 * 60 and s * 15 < 20 * 60 as in_window
                 from generate_series(0, 95) s) g
-          join care c on c.h = g.start_min / 60
+          join care c on c.s = g.s
         ),
         hyatt_slots as (
           select sl.s,
