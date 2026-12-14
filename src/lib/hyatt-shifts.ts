@@ -85,3 +85,29 @@ export function effectiveCareSlots(
   }
   return result;
 }
+/** Hyatt coverage of one hour cell in a weekly shift routine (Issue #27). */
+export type HourShift = 'off' | 'first' | 'second' | 'whole';
+export function hourShiftAt(weekly: WorkBlock[], day: number, hour: number): HourShift {
+  const on = (s: number, e: number) => weekly.some(w => w.day === day && w.start <= s && w.end >= e);
+  const first = on(hour, hour + 0.5), second = on(hour + 0.5, hour + 1);
+  return first && second ? 'whole' : first ? 'first' : second ? 'second' : 'off';
+}
+/**
+ * Set one hour cell of a weekly shift routine to `mode`, keeping every other
+ * shift and time intact; touching shifts on the same day are merged.
+ */
+export function setHourShift(weekly: WorkBlock[], day: number, hour: number, mode: HourShift): WorkBlock[] {
+  const others = weekly.filter(w => w.day !== day);
+  let same: WorkBlock[] = weekly.filter(w => w.day === day).flatMap(w => {
+    if (w.end <= hour || w.start >= hour + 1) return [{ ...w }];
+    return [
+      ...(w.start < hour ? [{ ...w, end: hour }] : []),
+      ...(w.end > hour + 1 ? [{ ...w, start: hour + 1 }] : []),
+    ];
+  });
+  if (mode === 'whole') same.push({ day, start: hour, end: hour + 1 });
+  if (mode === 'first') same.push({ day, start: hour, end: hour + 0.5 });
+  if (mode === 'second') same.push({ day, start: hour + 0.5, end: hour + 1 });
+  same = mergeIntervals(same);
+  return [...others, ...same].sort((a, b) => a.day - b.day || a.start - b.start);
+}

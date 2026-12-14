@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert';
 import { test } from 'node:test';
-import { effectiveCareSlots, formatHour, setDateShifts, shiftsOnDate, validShift } from './hyatt-shifts.ts';
+import { effectiveCareSlots, formatHour, hourShiftAt, setDateShifts, setHourShift, shiftsOnDate, validShift } from './hyatt-shifts.ts';
 
 test('30-minute boundaries and invalid shifts', () => {
   assert.equal(validShift(14.5,20),true);
@@ -55,4 +55,18 @@ test('date shifts replace the weekly routine for that date only', () => {
   assert.deepEqual(shiftsOnDate('2026-11-26',weekly,setDateShifts('2026-11-26',weekly,[],[])),[]);
   assert.equal(formatHour(7.5),'07:30');
   assert.equal(formatHour(24),'24:00');
+});
+
+test("setHourShift edits one hour cell and merges (Issue #27)", () => {
+  const base = [{ day: 4, start: 10, end: 18 }];
+  assert.equal(hourShiftAt(base, 4, 10), "whole");
+  assert.equal(hourShiftAt(base, 4, 18), "off");
+  const cut = setHourShift(base, 4, 12, "off");
+  assert.deepEqual(cut, [{ day: 4, start: 10, end: 12 }, { day: 4, start: 13, end: 18 }]);
+  assert.deepEqual(setHourShift(cut, 4, 12, "whole"), base);
+  const half = setHourShift([], 5, 7, "second");
+  assert.deepEqual(half, [{ day: 5, start: 7.5, end: 8 }]);
+  assert.equal(hourShiftAt(half, 5, 7), "second");
+  assert.deepEqual(setHourShift(half, 5, 8, "whole"), [{ day: 5, start: 7.5, end: 9 }]);
+  assert.deepEqual(setHourShift(base, 4, 17, "first"), [{ day: 4, start: 10, end: 17.5 }]);
 });
