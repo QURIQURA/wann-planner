@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { type WorkBlock, type WorkOverride, validateWorkBlock, validShift } from './hyatt-shifts';
-import { normalizeVersions, removeVersion, upsertVersion, versionIndexForDate, weeklyForDate, isIsoDate, type WeeklyVersion } from './childcare-routine';
+import { normalizeVersions, normalizeDatedVersions, removeVersion, upsertVersion, versionIndexForDate, weeklyForDate, isIsoDate, type WeeklyVersion, type DatedVersion } from './childcare-routine';
+export type WorkVersion = DatedVersion<WorkBlock>;
 export type Carer = 'Youn'|'Lach'|'Childcare'|'Shared'|'Unassigned';
 export type CareBlock = {day:number;start:number;end:number;carer:Carer};
 export type CareOverride = {date:string;start:number;end:number;carer:Carer};
@@ -16,6 +17,7 @@ export function useChildcareSync(){
  const [overrides,setOverrides]=useState<CareOverride[]>([]);
  const [weeklyVersions,setWeeklyVersions]=useState<WeeklyVersion[]>([]);
  const [workWeekly,setWorkWeekly]=useState<WorkBlock[]>([]);
+ const [workVersions,setWorkVersions]=useState<WorkVersion[]>([]);
  const [workOverrides,setWorkOverrides]=useState<WorkOverride[]>([]);
  const [ready,setReady]=useState(false);
  const [error,setError]=useState<string|null>(null);
@@ -27,12 +29,13 @@ export function useChildcareSync(){
    if(!active)return;
    if(!user){setError('Sign in to sync childcare');setReady(true);return}
    setUserId(user.id);
-   // weekly_versions (Issue #23) may not exist until its migration runs: fall back to the old columns.
-   let {data,error}=await (supabase as any).from('childcare_schedules').select('weekly,overrides,work_weekly,work_overrides,weekly_versions').eq('user_id',user.id).maybeSingle();
-   if(error&&/weekly_versions/.test(error.message)){({data,error}=await (supabase as any).from('childcare_schedules').select('weekly,overrides,work_weekly,work_overrides').eq('user_id',user.id).maybeSingle())}
+   // weekly_versions (Issue #23) / work_weekly_versions (Issue #25) may not exist until their migrations run: fall back to fewer columns.
+   const cols=['weekly,overrides,work_weekly,work_overrides,weekly_versions,work_weekly_versions','weekly,overrides,work_weekly,work_overrides,weekly_versions','weekly,overrides,work_weekly,work_overrides'];
+   let {data,error}=await (supabase as any).from('childcare_schedules').select(cols[0]).eq('user_id',user.id).maybeSingle();
+   for(const c of cols.slice(1)){if(!(error&&/weekly_versions/.test(error.message)))break;({data,error}=await (supabase as any).from('childcare_schedules').select(c).eq('user_id',user.id).maybeSingle())}
    if(!active)return;
    if(error){setError(error.message);setReady(true);return}
-   if(data){setWeekly(data.weekly);setOverrides(data.overrides);setWeeklyVersions(normalizeVersions(data.weekly_versions));setWorkWeekly(data.work_weekly??[]);setWorkOverrides(data.work_overrides??[]);localStorage.setItem(weeklyKey,JSON.stringify(data.weekly));localStorage.setItem(overrideKey,JSON.stringify(data.overrides))}
+   if(data){setWeekly(data.weekly);setOverrides(data.overrides);setWeeklyVersions(normalizeVersions(data.weekly_versions));setWorkWeekly(data.work_weekly??[]);setWorkVersions(normalizeDatedVersions<WorkBlock>(data.work_weekly_versions));setWorkOverrides(data.work_overrides??[]);localStorage.setItem(weeklyKey,JSON.stringify(data.weekly));localStorage.setItem(overrideKey,JSON.stringify(data.overrides))}
    else {
     const w=parse(weeklyKey,defaultWeekly),o=parse<CareOverride[]>(overrideKey,[]);
     const {error:saveError}=await (supabase as any).from('childcare_schedules').upsert({user_id:user.id,weekly:w,overrides:o,updated_at:new Date().toISOString()});
@@ -85,15 +88,33 @@ export function useChildcareSync(){
  },[weeklyVersions,persist,overrides,saveWeeklyVersions]);
  const addWeeklyVersion=useCallback(async(from:string,copy:CareBlock[])=>saveWeeklyVersions(upsertVersion(weeklyVersions,from,copy.map(b=>({...b})))),[weeklyVersions,saveWeeklyVersions]);
  const deleteWeeklyVersion=useCallback(async(from:string)=>saveWeeklyVersions(removeVersion(weeklyVersions,from)),[weeklyVersions,saveWeeklyVersions]);
+ const saveWorkVersions=useCallback(async(next:WorkVersion[])=>{
+  if(!userId){setError('Not signed in');return}
+  if(!next.every(v=>isIsoDate(v.from)&&Array.isArray(v.weekly)&&v.weekly.every(validateWorkBlock))){setError('Invalid Hyatt shift routine');return}
+  const sorted=normalizeDatedVersions<WorkBlock>(next);
+  const {error:saveError}=await (supabase as any).from('childcare_schedules').update({work_weekly_versions:sorted,updated_at:new Date().toISOString()}).eq('user_id',userId);
+  if(saveError){setError(saveError.message);return}
+  setWorkVersions(sorted);setError(null);window.dispatchEvent(new Event('wann-childcare-changed'));
+ },[userId]);
+ /** Hyatt shift routine effective on a date (Issue #25): latest version starting on/before it, else the base `work_weekly`. */
+ const workWeeklyOn=useCallback((date:string)=>weeklyForDate(date,workWeekly,workVersions),[workWeekly,workVersions]);
+ /** Replace the Hyatt shift routine effective on `date` (base or that date's version) with `next`. */
+ const saveWorkWeeklyOn=useCallback(async(date:string,next:WorkBlock[])=>{
+  const idx=versionIndexForDate(date,workVersions);
+  if(idx<0){await saveWorkWeekly(next);return}
+  await saveWorkVersions(upsertVersion(workVersions,workVersions[idx].from,next));
+ },[workVersions,saveWorkWeekly,saveWorkVersions]);
+ const addWorkVersion=useCallback(async(from:string,copy:WorkBlock[])=>saveWorkVersions(upsertVersion(workVersions,from,copy.map(b=>({...b})))),[workVersions,saveWorkVersions]);
+ const deleteWorkVersion=useCallback(async(from:string)=>saveWorkVersions(removeVersion(workVersions,from)),[workVersions,saveWorkVersions]);
  const saveWeekly=useCallback(async(next:CareBlock[])=>{setWeekly(next);await persist(next,overrides)},[persist,overrides]);
  const saveOverrides=useCallback(async(next:CareOverride[])=>{setOverrides(next);await persist(weekly,next)},[persist,weekly]);
  useEffect(()=>{
   if(!userId)return;
   const channel=supabase.channel('childcare-'+userId+'-'+subscriptionId).on('postgres_changes',{event:'*',schema:'public',table:'childcare_schedules',filter:'user_id=eq.'+userId},(payload:any)=>{
    const row=payload.new;
-   if(row?.weekly&&row?.overrides){setWeekly(row.weekly);setOverrides(row.overrides);setWeeklyVersions(normalizeVersions(row.weekly_versions));setWorkWeekly(row.work_weekly??[]);setWorkOverrides(row.work_overrides??[]);localStorage.setItem(weeklyKey,JSON.stringify(row.weekly));localStorage.setItem(overrideKey,JSON.stringify(row.overrides))}
+   if(row?.weekly&&row?.overrides){setWeekly(row.weekly);setOverrides(row.overrides);setWeeklyVersions(normalizeVersions(row.weekly_versions));setWorkWeekly(row.work_weekly??[]);setWorkVersions(normalizeDatedVersions<WorkBlock>(row.work_weekly_versions));setWorkOverrides(row.work_overrides??[]);localStorage.setItem(weeklyKey,JSON.stringify(row.weekly));localStorage.setItem(overrideKey,JSON.stringify(row.overrides))}
   }).subscribe();
   return()=>{void supabase.removeChannel(channel)};
  },[userId,subscriptionId]);
- return {weekly,weeklyVersions,weeklyOn,saveWeeklyOn,addWeeklyVersion,deleteWeeklyVersion,overrides,workWeekly,workOverrides,ready,error,saveWeekly,saveOverrides,saveWorkWeekly,saveWorkOverrides};
+ return {workVersions,workWeeklyOn,saveWorkWeeklyOn,addWorkVersion,deleteWorkVersion,weekly,weeklyVersions,weeklyOn,saveWeeklyOn,addWeeklyVersion,deleteWeeklyVersion,overrides,workWeekly,workOverrides,ready,error,saveWeekly,saveOverrides,saveWorkWeekly,saveWorkOverrides};
 }

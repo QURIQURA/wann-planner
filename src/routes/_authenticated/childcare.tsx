@@ -1,7 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useChildcareSync } from '@/lib/use-childcare-sync';
-import { effectiveCareSlots, validShift } from '@/lib/hyatt-shifts';
+import { effectiveCareSlots, formatHour, validShift, type WorkBlock } from '@/lib/hyatt-shifts';
 import { versionEndDate, versionIndexForDate } from '@/lib/childcare-routine';
 import { todayLocalStr } from '@/lib/wann-data';
 
@@ -17,7 +17,7 @@ const defaults: Block[] = days.flatMap((_,day) => {
   return [{day,start:8,end:10,carer:'Unassigned' as Carer},{day,start:10,end:16,carer:'Childcare' as Carer},{day,start:16,end:20,carer:'Unassigned' as Carer}];
 });
 function ChildcareSchedule(){
- const {weekly:baseBlocks,weeklyVersions,addWeeklyVersion,deleteWeeklyVersion,workWeekly,ready,error,saveWeekly,saveWorkWeekly}=useChildcareSync();
+ const {weekly:baseBlocks,weeklyVersions,addWeeklyVersion,deleteWeeklyVersion,workWeekly:baseShifts,workVersions,addWorkVersion,deleteWorkVersion,ready,error,saveWeekly,saveWorkWeekly}=useChildcareSync();
  // Issue #23: which routine is being edited. undefined = the one in effect today, null = base routine, date = dated version.
  const today=todayLocalStr();
  const [routinePick,setRoutinePick]=useState<string|null|undefined>(undefined);
@@ -31,12 +31,24 @@ function ChildcareSchedule(){
  const routineLabel=(idx:number)=>{const end=versionEndDate(idx,weeklyVersions);const from=idx<0?null:weeklyVersions[idx].from;return from?`From ${from}${end?` to ${end}`:' onwards'}`:(end?`Until ${end}`:'Every week')};
  const startRoutine=()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(newFrom))return;void addWeeklyVersion(newFrom,blocks).then(()=>setRoutinePick(newFrom));setNewFrom('')};
  const removeRoutine=()=>{if(!selFrom)return;if(!window.confirm(`Delete the routine starting ${selFrom}? Those weeks go back to the previous routine.`))return;void deleteWeeklyVersion(selFrom).then(()=>setRoutinePick(undefined))};
+ // Issue #25: which Hyatt shift routine is being edited (same rules as the childcare routine, its own periods).
+ const [shiftPick,setShiftPick]=useState<string|null|undefined>(undefined);
+ const [newShiftFrom,setNewShiftFrom]=useState('');
+ const shiftTodayIdx=versionIndexForDate(today,workVersions);
+ const shiftWanted=shiftPick===undefined?(workVersions[shiftTodayIdx]?.from??null):shiftPick;
+ const shiftIdx=shiftWanted?workVersions.findIndex(v=>v.from===shiftWanted):-1;
+ const shiftFrom=shiftIdx>=0?workVersions[shiftIdx].from:null;
+ const workWeekly:WorkBlock[]=shiftIdx>=0?workVersions[shiftIdx].weekly:baseShifts;
+ const saveShiftRoutine=(next:WorkBlock[])=>shiftFrom?addWorkVersion(shiftFrom,next):saveWorkWeekly(next);
+ const shiftLabel=(idx:number)=>{const end=versionEndDate(idx,workVersions);const from=idx<0?null:workVersions[idx].from;return from?`From ${from}${end?` to ${end}`:' onwards'}`:(end?`Until ${end}`:'Every week')};
+ const startShiftRoutine=()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(newShiftFrom))return;const from=newShiftFrom;void addWorkVersion(from,workWeekly).then(()=>setShiftPick(from));setNewShiftFrom('')};
+ const removeShiftRoutine=()=>{if(!shiftFrom)return;if(!window.confirm(`Delete the Hyatt shift routine starting ${shiftFrom}? Those weeks go back to the previous shifts.`))return;void deleteWorkVersion(shiftFrom).then(()=>setShiftPick(undefined))};
  const [shiftDay,setShiftDay]=useState(4);
  const [shiftStart,setShiftStart]=useState(10);
  const [shiftEnd,setShiftEnd]=useState(18);
  const [shiftError,setShiftError]=useState<string|null>(null);
- const addShift=()=>{if(!validShift(shiftStart,shiftEnd)){setShiftError('Use 30-minute increments with end after start');return}setShiftError(null);void saveWorkWeekly([...workWeekly,{day:shiftDay,start:shiftStart,end:shiftEnd}]);};
- const removeShift=(index:number)=>void saveWorkWeekly(workWeekly.filter((_,i)=>i!==index));
+ const addShift=()=>{if(!validShift(shiftStart,shiftEnd)){setShiftError('Use 30-minute increments with end after start');return}setShiftError(null);void saveShiftRoutine([...workWeekly,{day:shiftDay,start:shiftStart,end:shiftEnd}]);};
+ const removeShift=(index:number)=>void saveShiftRoutine(workWeekly.filter((_,i)=>i!==index));
  const [selected,setSelected]=useState<{day:number;hour:number}|null>(null);
  const [draftCarer,setDraftCarer]=useState<Carer>('Unassigned');
  const setBlocks=(updater:((prev:Block[])=>Block[])|Block[])=>{const next=typeof updater==='function'?updater(blocks):updater;void saveRoutine(next)};
@@ -83,9 +95,14 @@ function ChildcareSchedule(){
   <p className="text-xs text-muted-foreground">Changes apply to the selected one-hour block only.</p>
  </div>}
  <section className="border rounded-lg p-3 space-y-3"><h2 className="font-semibold">Yeon · Hyatt shifts <span className="text-xs font-normal" style={{color:'#3070C7'}}>■</span></h2>
+ <div className="flex flex-wrap gap-2 items-center text-sm" aria-label="Hyatt shift routine period"><span className="text-xs text-muted-foreground">Shift routine</span>
+  {[-1,...workVersions.map((_,i)=>i)].map(idx=><button type="button" key={idx} onClick={()=>setShiftPick(idx<0?null:workVersions[idx].from)} className={`rounded-full border px-3 py-1 text-xs ${idx===shiftIdx?'text-white':''}`} style={idx===shiftIdx?{background:'#3070C7',borderColor:'#3070C7'}:undefined}>{shiftLabel(idx)}{idx===shiftTodayIdx?' · now':''}</button>)}
+ </div>
+ <div className="flex flex-wrap gap-2 items-center text-xs"><label className="flex items-center gap-2">New shift routine from <input aria-label="New Hyatt shift routine start date" type="date" className="border rounded p-1 bg-background" value={newShiftFrom} onChange={e=>setNewShiftFrom(e.target.value)}/></label><button type="button" disabled={!newShiftFrom} onClick={startShiftRoutine} className="border rounded px-3 py-1 disabled:opacity-40">Start (copy of shown shifts)</button>{shiftFrom&&<button type="button" onClick={removeShiftRoutine} className="ml-auto underline text-red-600">Delete this shift routine</button>}</div>
+ <p className="text-xs text-muted-foreground">Editing shifts: <strong>{shiftLabel(shiftIdx)}</strong>. Changes apply only to weeks in this period; one-off date changes stay on the Daily page. The H marks in the grid above show these shifts.</p>
  <div className="flex flex-wrap gap-2 items-center text-sm"><select aria-label="Shift day" className="border rounded p-2 bg-background" value={shiftDay} onChange={e=>setShiftDay(Number(e.target.value))}>{days.map((d,i)=><option value={i} key={d}>{d}</option>)}</select><input aria-label="Shift start" type="number" min="0" max="23.5" step="0.5" className="border rounded p-2 w-20 bg-background" value={shiftStart} onChange={e=>setShiftStart(Number(e.target.value))}/><span>–</span><input aria-label="Shift end" type="number" min="0.5" max="24" step="0.5" className="border rounded p-2 w-20 bg-background" value={shiftEnd} onChange={e=>setShiftEnd(Number(e.target.value))}/><button type="button" onClick={addShift} className="border rounded px-3 py-2">+ Add Hyatt shift</button></div>
  {shiftError&&<p role="alert" className="text-red-600 text-xs">{shiftError}</p>}
- <div className="flex flex-wrap gap-2">{workWeekly.map((w,i)=><div key={i} className="border rounded px-2 py-1 text-xs flex gap-2 items-center"><span>{days[w.day]} · {w.start.toFixed(1)}–{w.end.toFixed(1)}</span><button type="button" aria-label="Remove Hyatt shift" onClick={()=>removeShift(i)}>×</button></div>)}</div>
+ <div className="flex flex-wrap gap-2">{workWeekly.length===0&&<span className="text-xs text-muted-foreground">No Hyatt shifts in this period.</span>}{workWeekly.map((w,i)=><div key={i} className="border rounded px-2 py-1 text-xs flex gap-2 items-center"><span>{days[w.day]} · {formatHour(w.start)}–{formatHour(w.end)}</span><button type="button" aria-label="Remove Hyatt shift" onClick={()=>removeShift(i)}>×</button></div>)}</div>
  </section>
  <h2 className="font-semibold">Adjust blocks</h2>
  <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{days.map((d,day)=><section key={d} className="border rounded-lg p-3 space-y-2"><div className="flex justify-between items-center"><strong>{d}</strong><button className="text-xs underline" onClick={()=>add(day)}>+ Add block</button></div>{blocks.map((b,i)=>b.day===day?<div key={i} className="flex flex-wrap items-center gap-1 rounded p-2" style={{background:colours[b.carer]+'55'}}><select aria-label="Carer" className="bg-background border rounded p-1 text-xs" value={b.carer} onChange={e=>update(i,{carer:e.target.value as Carer})}>{(Object.keys(colours) as Carer[]).map(c=><option key={c}>{c}</option>)}</select><input aria-label="Start hour" className="w-14 bg-background border rounded p-1 text-xs" type="number" min="0" max="23.5" step="0.5" value={b.start} onChange={e=>update(i,{start:Number(e.target.value)})}/><span>–</span><input aria-label="End hour" className="w-14 bg-background border rounded p-1 text-xs" type="number" min="0.5" max="24" step="0.5" value={b.end} onChange={e=>update(i,{end:Number(e.target.value)})}/><button aria-label="Remove block" className="ml-auto text-xs" onClick={()=>setBlocks(prev=>prev.filter((_,j)=>j!==i))}>×</button></div>:null)}</section>)}</div>
