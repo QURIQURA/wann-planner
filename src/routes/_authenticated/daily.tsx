@@ -60,7 +60,9 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
   type Carer = 'Youn' | 'Lach' | 'Childcare' | 'Shared' | 'Unassigned';
   type Block = { day: number; start: number; end: number; carer: Carer };
   type Override = { date:string; start:number; end:number; carer:Carer };
-  const {weekly:blocks,overrides,workWeekly,workOverrides,ready,error,saveWeekly,saveOverrides}=useChildcareSync();
+  const {weeklyOn,saveWeeklyOn,overrides,workWeekly,workOverrides,ready,error,saveOverrides}=useChildcareSync();
+  // Issue #23: the routine in effect on this date (dated versions), not always the base routine.
+  const blocks=weeklyOn(date) as Block[];
   const [editing,setEditing] = useState<number|null>(null);
   const [draftCarer,setDraftCarer] = useState<Carer>('Unassigned');
   const [scope,setScope] = useState<'date'|'weekly'>('date');
@@ -112,7 +114,7 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
         if(b.end>target.end)next.push({...b,start:target.end});
       }
       next.push({day,start:target.start,end:target.end,carer:draftCarer});
-      void saveWeekly(next);
+      void saveWeeklyOn(date,next);
     }
     setEditing(null);
   };
@@ -135,7 +137,7 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
       <div className="flex justify-between items-center"><strong className="text-xs">{date} · {String(items[editing].start).padStart(2,'0')}:00–{String(items[editing].end).padStart(2,'0')}:00</strong><button onClick={()=>setEditing(null)} aria-label="Close">×</button></div>
       <select aria-label="Carer" value={draftCarer} onChange={e=>setDraftCarer(e.target.value as Carer)} className="w-full border border-border rounded p-2 bg-background">{(Object.keys(colours) as Carer[]).map(c=><option key={c} value={c}>{carerLabel(c)}</option>)}</select>
       <label className="flex gap-2 items-center text-xs"><input type="radio" checked={scope==='date'} onChange={()=>setScope('date')}/> This date only</label>
-      <label className="flex gap-2 items-center text-xs"><input type="radio" checked={scope==='weekly'} onChange={()=>setScope('weekly')}/> Every week (update routine)</label>
+      <label className="flex gap-2 items-center text-xs"><input type="radio" checked={scope==='weekly'} onChange={()=>setScope('weekly')}/> Every week (routine in effect on this date)</label>
       <div className="flex gap-2 justify-end">{items[editing].modified&&<button className="border rounded px-3 py-1 text-xs" onClick={()=>revert(editing)}>Revert to routine</button>}<button className="bg-foreground text-background rounded px-4 py-1 text-xs" onClick={()=>updateCarer(editing)}>Apply</button></div>
     </div>}
   </div>;
@@ -205,7 +207,7 @@ function HyattDayRow({date}:{date:string}) {
       <div className="flex items-center gap-2 text-xs"><label>From <select aria-label="Hyatt start" className="border rounded p-1 bg-background tabular-nums" value={start} onChange={e=>setStart(Number(e.target.value))}>{HALF_HOURS.filter(h=>h<24).map(h=><option key={h} value={h}>{formatHour(h)}</option>)}</select></label><label>to <select aria-label="Hyatt end" className="border rounded p-1 bg-background tabular-nums" value={end} onChange={e=>setEnd(Number(e.target.value))}>{HALF_HOURS.filter(h=>h>0).map(h=><option key={h} value={h}>{formatHour(h)}</option>)}</select></label></div>
       {original&&<label className="flex gap-2 text-xs items-center"><input type="checkbox" checked={off} onChange={e=>setOff(e.target.checked)}/> Off / remove this shift</label>}
       <label className="flex gap-2 text-xs items-center"><input type="radio" checked={scope==='date'} onChange={()=>setScope('date')}/> This date only</label>
-      <label className="flex gap-2 text-xs items-center"><input type="radio" checked={scope==='weekly'} onChange={()=>setScope('weekly')}/> Every week (update routine)</label>
+      <label className="flex gap-2 text-xs items-center"><input type="radio" checked={scope==='weekly'} onChange={()=>setScope('weekly')}/> Every week (routine in effect on this date)</label>
       {localError&&<p role="alert" className="text-xs text-red-600">{localError}</p>}
       <div className="flex gap-2 justify-end">{dateChanged&&<button type="button" className="border rounded px-2 py-1 text-xs" onClick={revert} title="Remove every date-only change for this day">Revert day to routine</button>}<button type="button" className="rounded px-3 py-1 text-xs text-white" style={{background:'#3070C7'}} onClick={()=>void apply()}>Apply</button></div>
     </div>}
