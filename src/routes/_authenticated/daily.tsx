@@ -735,7 +735,7 @@ function DailyFocusPage() {
             }
             onReorder={(ids) => widgetCtx.taskActions.onReorderShopping(ids)}
             onDelete={confirmDelete}
-            onBulkMoveOverdueToToday={() => widgetCtx.taskActions.onBulkMoveShoppingOverdueToToday()}
+            onBulkMoveOverdueToToday={(ids) => widgetCtx.taskActions.onBulkMoveShoppingOverdueToToday(ids)}
           />
           </div>
 

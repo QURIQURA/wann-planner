@@ -103,7 +103,7 @@ function Dashboard() {
               })
             }
             onReorder={(ids) => widgetCtx.taskActions.onReorderShopping(ids)}
-            onBulkMoveOverdueToToday={() => widgetCtx.taskActions.onBulkMoveShoppingOverdueToToday()}
+            onBulkMoveOverdueToToday={(ids) => widgetCtx.taskActions.onBulkMoveShoppingOverdueToToday(ids)}
           />
         );
       case "weekly":
