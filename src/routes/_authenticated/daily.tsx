@@ -131,8 +131,10 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
   const openEditor=(index:number)=>{setEditing(editing===index?null:index);setDraftCarer(items[index].carer);setScope('date')};
   if(compact) return <div className="space-y-2">{!ready&&<p className="text-xs">Loading childcare…</p>}{error&&<p role="alert" className="text-xs text-red-600">Sync error: {error}</p>}
     <div className="flex h-10 w-full rounded-sm bg-muted/50 relative">
-      {items.map((b,i)=><div key={i} className="absolute top-0 h-full flex items-center justify-center text-[11px] text-slate-800" style={{left:`${b.start/24*100}%`,width:`${(b.end-b.start)/24*100}%`,background:colours[b.carer]}}>
-        <button onClick={()=>openEditor(i)} className="w-full h-full truncate px-1" title="Edit childcare">{carerLabel(b.carer)}{b.auto?' · auto':''}{b.modified?' ↻':''} · {String(b.start).padStart(2,'0')}:00–{String(b.end).padStart(2,'0')}:00</button>
+      {items.map((b,i)=><div key={i} className="absolute top-0 h-full flex items-center justify-center text-[11px] text-slate-800" style={{left:`${b.start/24*100}%`,width:`${(b.end-b.start)/24*100}%`,background:b.carer==='Unassigned'?'transparent':colours[b.carer]}}>
+        {/* Issue #32: unassigned time stays blank (still clickable to assign). */}
+        {b.carer==='Unassigned'?<button onClick={()=>openEditor(i)} className="w-full h-full" aria-label={`Unassigned ${String(b.start).padStart(2,'0')}:00–${String(b.end).padStart(2,'0')}:00 · edit childcare`} title={`Unassigned · ${String(b.start).padStart(2,'0')}:00–${String(b.end).padStart(2,'0')}:00`}>{b.modified?<span className="text-muted-foreground">↻</span>:null}</button>
+        :<button onClick={()=>openEditor(i)} className="w-full h-full truncate px-1" title="Edit childcare">{carerLabel(b.carer)}{b.auto?' · auto':''}{b.modified?' ↻':''} · {String(b.start).padStart(2,'0')}:00–{String(b.end).padStart(2,'0')}:00</button>}
       </div>)}
     </div>
     {editing!==null&&items[editing]&&<div className="border border-border rounded-lg bg-background p-3 space-y-2 relative z-20">
@@ -149,7 +151,7 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
       <Link to="/childcare" className="text-xs underline text-muted-foreground">Edit weekly schedule</Link>
     </div>
     <div className="flex min-h-12 w-full overflow-hidden rounded-sm border border-border">
-      {items.map((b,i)=><div key={i} style={{background:colours[b.carer],flex:Math.max(1,b.end-b.start)}} className="min-w-0 px-1 py-2 text-center text-[11px] text-slate-800 flex flex-col justify-center">
+      {items.map((b,i)=>b.carer==='Unassigned'?<div key={i} style={{flex:Math.max(1,b.end-b.start)}} className="min-w-0" title={`Unassigned · ${String(b.start).padStart(2,'0')}:00–${String(b.end).padStart(2,'0')}:00`}/>:<div key={i} style={{background:colours[b.carer],flex:Math.max(1,b.end-b.start)}} className="min-w-0 px-1 py-2 text-center text-[11px] text-slate-800 flex flex-col justify-center">
         <strong className="truncate">{carerLabel(b.carer)}</strong>
         <span className="text-[10px]">{String(b.start).padStart(2,'0')}:00–{String(b.end).padStart(2,'0')}:00</span>
       </div>)}
