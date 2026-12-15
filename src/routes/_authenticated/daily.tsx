@@ -22,6 +22,7 @@ import {
   type MultipleTaskItem,
 } from "@/lib/wann-data";
 import { useChildcareSync } from "@/lib/use-childcare-sync";
+import { carerLabel as namedCarerLabel, carerName } from "@/lib/carer-names";
 import { formatHour, HALF_HOURS, setDateShifts, shiftsOnDate, validShift } from "@/lib/hyatt-shifts";
 import { useWannDashboard } from "@/lib/use-wann-dashboard";
 import { CategoryFilterBar } from "@/components/wann/CategoryFilterBar";
@@ -60,7 +61,7 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
   type Carer = 'Youn' | 'Lach' | 'Childcare' | 'Shared' | 'Unassigned';
   type Block = { day: number; start: number; end: number; carer: Carer };
   type Override = { date:string; start:number; end:number; carer:Carer };
-  const {weeklyOn,saveWeeklyOn,overrides,workWeeklyOn,workOverrides,ready,error,saveOverrides}=useChildcareSync();
+  const {carerNames,weeklyOn,saveWeeklyOn,overrides,workWeeklyOn,workOverrides,ready,error,saveOverrides}=useChildcareSync();
   // Issue #23: the routine in effect on this date (dated versions), not always the base routine.
   const blocks=weeklyOn(date) as Block[];
   const [editing,setEditing] = useState<number|null>(null);
@@ -93,7 +94,7 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
     else acc.push({...h});
     return acc;
   },[]).filter(b=>b.end>8&&b.start<20).map(b=>({...b,start:Math.max(8,b.start),end:Math.min(20,b.end)}));
-  const carerLabel = (carer: Carer) => ({Youn:'Tanji with Yeon',Lach:'Tanji with Lach',Childcare:'Tanji at Sage',Shared:'Tanji with Yeon & Lach',Unassigned:'Tanji · Unassigned'}[carer]);
+  const carerLabel = (carer: Carer) => namedCarerLabel(carer, carerNames);
   const colours: Record<Carer,string> = {Youn:'#E9B46A',Lach:'#79ACD0',Childcare:'#A6B99A',Shared:'#C9B4D9',Unassigned:'#E5E7EB'};
   const updateCarer = (index:number) => {
     const target=items[index];
@@ -160,7 +161,7 @@ function ChildcareDayWidget({ date, compact = false }: { date: string; compact?:
 
 /** A distinct Hyatt row in the existing Daily Timeline frame. */
 function HyattDayRow({date}:{date:string}) {
-  const {workWeeklyOn,workOverrides,ready,error,saveWorkWeeklyOn,saveWorkOverrides}=useChildcareSync();
+  const {carerNames,workWeeklyOn,workOverrides,ready,error,saveWorkWeeklyOn,saveWorkOverrides}=useChildcareSync();
   // Issue #25: the Hyatt shift routine in effect on this date (dated versions), not always the base one.
   const workWeekly=workWeeklyOn(date);
   const [editing,setEditing]=useState(false);
@@ -194,7 +195,7 @@ function HyattDayRow({date}:{date:string}) {
   const revert=()=>{void saveWorkOverrides(workOverrides.filter(o=>o.date!==date));setEditing(false)};
   return <div className="space-y-2">
     <div className="flex justify-between items-center gap-2">
-      <span className="label-caps text-muted-foreground">Yeon · Hyatt</span>
+      <span className="label-caps text-muted-foreground">{carerName('Youn', carerNames)} · Hyatt</span>
       <button type="button" onClick={()=>open()} className="text-xs underline">+ Add shift</button>
     </div>
     {!ready&&<p className="text-xs">Loading Hyatt shifts…</p>}

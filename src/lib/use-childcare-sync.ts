@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useId, useState } from 'react';
 import { supabase } from '@/integrations/supabase/client';
 import { type WorkBlock, type WorkOverride, validateWorkBlock, validShift } from './hyatt-shifts';
+import { normalizeCarerNames, type CarerNames } from './carer-names';
 import { normalizeVersions, normalizeDatedVersions, removeVersion, upsertVersion, versionIndexForDate, weeklyForDate, isIsoDate, type WeeklyVersion, type DatedVersion } from './childcare-routine';
 export type WorkVersion = DatedVersion<WorkBlock>;
 export type Carer = 'Youn'|'Lach'|'Childcare'|'Shared'|'Unassigned';
@@ -19,6 +20,7 @@ export function useChildcareSync(){
  const [workWeekly,setWorkWeekly]=useState<WorkBlock[]>([]);
  const [workVersions,setWorkVersions]=useState<WorkVersion[]>([]);
  const [workOverrides,setWorkOverrides]=useState<WorkOverride[]>([]);
+ const [carerNames,setCarerNames]=useState<CarerNames>({});
  const [ready,setReady]=useState(false);
  const [error,setError]=useState<string|null>(null);
  const [userId,setUserId]=useState<string|null>(null);
@@ -34,6 +36,10 @@ export function useChildcareSync(){
    let {data,error}=await (supabase as any).from('childcare_schedules').select(cols[0]).eq('user_id',user.id).maybeSingle();
    for(const c of cols.slice(1)){if(!(error&&/weekly_versions/.test(error.message)))break;({data,error}=await (supabase as any).from('childcare_schedules').select(c).eq('user_id',user.id).maybeSingle())}
    if(!active)return;
+   // Issue #29: carer_names is read on its own so a missing column (migration not run yet) just keeps the default names.
+   const names=await (supabase as any).from('childcare_schedules').select('carer_names').eq('user_id',user.id).maybeSingle();
+   if(!active)return;
+   if(!names.error)setCarerNames(normalizeCarerNames(names.data?.carer_names));
    if(error){setError(error.message);setReady(true);return}
    if(data){setWeekly(data.weekly);setOverrides(data.overrides);setWeeklyVersions(normalizeVersions(data.weekly_versions));setWorkWeekly(data.work_weekly??[]);setWorkVersions(normalizeDatedVersions<WorkBlock>(data.work_weekly_versions));setWorkOverrides(data.work_overrides??[]);localStorage.setItem(weeklyKey,JSON.stringify(data.weekly));localStorage.setItem(overrideKey,JSON.stringify(data.overrides))}
    else {
@@ -106,15 +112,22 @@ export function useChildcareSync(){
  },[workVersions,saveWorkWeekly,saveWorkVersions]);
  const addWorkVersion=useCallback(async(from:string,copy:WorkBlock[])=>saveWorkVersions(upsertVersion(workVersions,from,copy.map(b=>({...b})))),[workVersions,saveWorkVersions]);
  const deleteWorkVersion=useCallback(async(from:string)=>saveWorkVersions(removeVersion(workVersions,from)),[workVersions,saveWorkVersions]);
+ const saveCarerNames=useCallback(async(next:CarerNames)=>{
+  if(!userId){setError('Not signed in');return false}
+  const clean=normalizeCarerNames(next);
+  const {error:saveError}=await (supabase as any).from('childcare_schedules').update({carer_names:clean,updated_at:new Date().toISOString()}).eq('user_id',userId);
+  if(saveError){setError(/carer_names/.test(saveError.message)?'Carer names need the database update (Issue #29 SQL) before they can be saved':saveError.message);return false}
+  setCarerNames(clean);setError(null);window.dispatchEvent(new Event('wann-childcare-changed'));return true;
+ },[userId]);
  const saveWeekly=useCallback(async(next:CareBlock[])=>{setWeekly(next);await persist(next,overrides)},[persist,overrides]);
  const saveOverrides=useCallback(async(next:CareOverride[])=>{setOverrides(next);await persist(weekly,next)},[persist,weekly]);
  useEffect(()=>{
   if(!userId)return;
   const channel=supabase.channel('childcare-'+userId+'-'+subscriptionId).on('postgres_changes',{event:'*',schema:'public',table:'childcare_schedules',filter:'user_id=eq.'+userId},(payload:any)=>{
    const row=payload.new;
-   if(row?.weekly&&row?.overrides){setWeekly(row.weekly);setOverrides(row.overrides);setWeeklyVersions(normalizeVersions(row.weekly_versions));setWorkWeekly(row.work_weekly??[]);setWorkVersions(normalizeDatedVersions<WorkBlock>(row.work_weekly_versions));setWorkOverrides(row.work_overrides??[]);localStorage.setItem(weeklyKey,JSON.stringify(row.weekly));localStorage.setItem(overrideKey,JSON.stringify(row.overrides))}
+   if(row?.weekly&&row?.overrides){setWeekly(row.weekly);setOverrides(row.overrides);setWeeklyVersions(normalizeVersions(row.weekly_versions));setWorkWeekly(row.work_weekly??[]);setWorkVersions(normalizeDatedVersions<WorkBlock>(row.work_weekly_versions));setWorkOverrides(row.work_overrides??[]);if(row.carer_names!==undefined)setCarerNames(normalizeCarerNames(row.carer_names));localStorage.setItem(weeklyKey,JSON.stringify(row.weekly));localStorage.setItem(overrideKey,JSON.stringify(row.overrides))}
   }).subscribe();
   return()=>{void supabase.removeChannel(channel)};
  },[userId,subscriptionId]);
- return {workVersions,workWeeklyOn,saveWorkWeeklyOn,addWorkVersion,deleteWorkVersion,weekly,weeklyVersions,weeklyOn,saveWeeklyOn,addWeeklyVersion,deleteWeeklyVersion,overrides,workWeekly,workOverrides,ready,error,saveWeekly,saveOverrides,saveWorkWeekly,saveWorkOverrides};
+ return {carerNames,saveCarerNames,workVersions,workWeeklyOn,saveWorkWeeklyOn,addWorkVersion,deleteWorkVersion,weekly,weeklyVersions,weeklyOn,saveWeeklyOn,addWeeklyVersion,deleteWeeklyVersion,overrides,workWeekly,workOverrides,ready,error,saveWeekly,saveOverrides,saveWorkWeekly,saveWorkOverrides};
 }
