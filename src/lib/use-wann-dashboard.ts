@@ -674,8 +674,9 @@ export function useWannDashboard(
    * List widget, for items that just slipped rather than ones genuinely
    * cancelled. */
   const bulkMoveShoppingOverdueToToday = useMutation({
-    mutationFn: async () => {
+    mutationFn: async (only?: string[]) => {
       const today = todayLocalStr();
+      const pick = only ? new Set(only) : null;
       const ids = (tasksQ.data ?? [])
         .filter(
           (t) =>
@@ -683,7 +684,8 @@ export function useWannDashboard(
             (t.recurrence ?? "none") === "none" &&
             !t.completed &&
             !!t.due_date &&
-            t.due_date < today,
+            t.due_date < today &&
+            (!pick || pick.has(t.id)),
         )
         .map((t) => t.id);
       if (ids.length === 0) return;
@@ -1190,7 +1192,7 @@ export function useWannDashboard(
       onUpdateSubtag: (id, name) => updateSubtag.mutate({ id, name }),
       onDeleteSubtag: (id) => deleteSubtag.mutate(id),
       onReorderShopping: (orderedIds) => reorderShopping.mutate(orderedIds),
-      onBulkMoveShoppingOverdueToToday: () => bulkMoveShoppingOverdueToToday.mutate(),
+      onBulkMoveShoppingOverdueToToday: (ids?: string[]) => bulkMoveShoppingOverdueToToday.mutate(ids),
       onSetPinnedDate: (id, date) => setPinnedDate.mutate({ id, date }),
     },
     projectActions: {

@@ -54,17 +54,30 @@ export function ShoppingListWidget({
   /** Row trash button (Daily Detail, Issue #13); omit to hide it. The caller
    * is responsible for confirming. */
   onDelete?: (t: Task) => void;
-  /** Bulk-moves every still-open, one-off Shopping item whose date has
+  /** Moves the picked still-open, one-off Shopping items whose date has
    * already passed up to today. */
-  onBulkMoveOverdueToToday: () => void;
+  onBulkMoveOverdueToToday: (ids: string[]) => void;
 }) {
   const todayStr = todayLocalStr();
   const dayKeys = dayOffsets.map((n) => shiftDate(anchorKey, n));
 
   const shopping = tasks.filter((t) => t.is_shopping && !!t.due_date);
-  const overdueCount = shopping.filter(
-    (t) => (t.recurrence ?? "none") === "none" && !t.completed && t.due_date! < todayStr,
-  ).length;
+  const overdue = shopping
+    .filter((t) => (t.recurrence ?? "none") === "none" && !t.completed && t.due_date! < todayStr)
+    .sort((a, b) => b.due_date!.localeCompare(a.due_date!));
+  const overdueCount = overdue.length;
+  // "지난 항목" picker: list the past items first so only the checked ones
+  // move to today, instead of moving every one of them at once.
+  const [pickOpen, setPickOpen] = useState(false);
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const togglePick = (id: string) =>
+    setPicked((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const pickedIds = overdue.filter((t) => picked.has(t.id)).map((t) => t.id);
   // Which of the 3 shown days a task occurs on — tested per day rather than
   // keyed by the task's raw due_date, so a recurring shopping item (e.g.
   // "주간 장보기" every week) keeps reappearing on its live occurrence date
@@ -85,16 +98,51 @@ export function ShoppingListWidget({
         {overdueCount > 0 && (
           <button
             onClick={() => {
-              if (confirm(`날짜 지난 항목 ${overdueCount}개를 오늘 날짜로 한번에 옮길까요?`)) {
-                onBulkMoveOverdueToToday();
-              }
+              setPicked(new Set());
+              setPickOpen((o) => !o);
             }}
             className="ml-auto label-caps text-[10px] border border-destructive/40 text-destructive px-1.5 py-0.5 hover:bg-destructive/10"
           >
-            지난 항목 {overdueCount}개 오늘로
+            지난 항목 {overdueCount}개 {pickOpen ? "닫기" : "보기"}
           </button>
         )}
       </div>
+      {pickOpen && overdueCount > 0 && (
+        <div className="mb-3 border border-destructive/30 p-2">
+          <ul className="max-h-48 overflow-y-auto">
+            {overdue.map((t) => (
+              <li key={t.id}>
+                <label className="flex items-center gap-2 text-xs py-0.5 cursor-pointer">
+                  <input type="checkbox" checked={picked.has(t.id)} onChange={() => togglePick(t.id)} />
+                  <span className="text-muted-foreground tabular-nums">{t.due_date!.slice(5)}</span>
+                  <span className="truncate">{t.title}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+          <div className="flex items-center gap-2 mt-2">
+            <button
+              onClick={() =>
+                setPicked(pickedIds.length === overdueCount ? new Set() : new Set(overdue.map((t) => t.id)))
+              }
+              className="label-caps text-[10px] text-muted-foreground hover:text-foreground"
+            >
+              {pickedIds.length === overdueCount ? "전체 해제" : "전체 선택"}
+            </button>
+            <button
+              disabled={pickedIds.length === 0}
+              onClick={() => {
+                onBulkMoveOverdueToToday(pickedIds);
+                setPickOpen(false);
+                setPicked(new Set());
+              }}
+              className="ml-auto label-caps text-[10px] border border-destructive/40 text-destructive px-1.5 py-0.5 hover:bg-destructive/10 disabled:opacity-40"
+            >
+              {pickedIds.length}개 오늘로
+            </button>
+          </div>
+        </div>
+      )}
       <div className={`grid grid-cols-1 gap-3 ${dayKeys.length > 1 ? "sm:grid-cols-3" : ""}`}>
         {dayKeys.map((date) => (
           <ShoppingDayColumn
