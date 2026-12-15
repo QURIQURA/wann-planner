@@ -82,3 +82,23 @@ export function versionEndDate(index: number, versions: { from: string }[]): str
   d.setDate(d.getDate() - 1);
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 }
+
+/**
+ * Issue #34: split period indices (-1 = base routine, then each version) into those shown as chips and
+ * those that ended before `today` (shown in a "Past" dropdown). The selected period always stays visible.
+ */
+export function splitPastPeriods(
+  today: string,
+  versions: { from: string }[],
+  selectedIdx: number,
+): { visible: number[]; past: number[] } {
+  const visible: number[] = [];
+  const past: number[] = [];
+  for (let idx = -1; idx < versions.length; idx++) {
+    const end = versionEndDate(idx, versions);
+    const ended = end !== null && end < today;
+    if (ended) past.push(idx);
+    if (!ended || idx === selectedIdx) visible.push(idx);
+  }
+  return { visible, past };
+}
