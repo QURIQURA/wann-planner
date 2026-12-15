@@ -75,3 +75,17 @@ test("Hyatt shift routines use the same dated rules (Issue #25)", () => {
   assert.deepEqual(weeklyForDate("2027-03-05", base, added), []);
   assert.deepEqual(removeVersion(added, "2027-01-18").map((v) => v.from), ["2027-03-01"]);
 });
+
+test("splitPastPeriods hides periods that ended before today (Issue #34)", async () => {
+  const { splitPastPeriods } = await import("./childcare-routine.ts");
+  const versions = [{ from: "2026-12-14" }, { from: "2026-12-27" }, { from: "2027-01-18" }];
+  // base ends 12-13 (past), 12-14 version ends 12-26 (current), others future
+  assert.deepEqual(splitPastPeriods("2026-12-15", versions, 0), { visible: [0, 1, 2], past: [-1] });
+  // selected past period stays visible
+  assert.deepEqual(splitPastPeriods("2026-12-15", versions, -1), { visible: [-1, 0, 1, 2], past: [-1] });
+  // a period ending today is not past
+  assert.deepEqual(splitPastPeriods("2026-12-26", versions, 0).past, [-1]);
+  assert.deepEqual(splitPastPeriods("2026-12-27", versions, 1).past, [-1, 0]);
+  // no versions: base never ends
+  assert.deepEqual(splitPastPeriods("2026-12-15", [], -1), { visible: [-1], past: [] });
+});
