@@ -2,7 +2,7 @@ import { createFileRoute } from '@tanstack/react-router';
 import { useState } from 'react';
 import { useChildcareSync } from '@/lib/use-childcare-sync';
 import { effectiveCareSlots, hourShiftAt, setHourShift, type HourShift, type WorkBlock } from '@/lib/hyatt-shifts';
-import { splitPastPeriods, versionEndDate, versionIndexForDate } from '@/lib/childcare-routine';
+import { periodAnchorDate, splitPastPeriods, versionEndDate, versionIndexForDate } from '@/lib/childcare-routine';
 import { todayLocalStr } from '@/lib/wann-data';
 import { carerName, defaultCarerNames, editableCarers, MAX_CARER_NAME, type CarerNames } from '@/lib/carer-names';
 
@@ -32,8 +32,8 @@ function ChildcareSchedule(){
  const blocks=(selIdx>=0?weeklyVersions[selIdx].weekly:baseBlocks) as Block[];
  const saveRoutine=(next:Block[])=>selFrom?addWeeklyVersion(selFrom,next):saveWeekly(next);
  const routineLabel=(idx:number)=>{const end=versionEndDate(idx,weeklyVersions);const from=idx<0?null:weeklyVersions[idx].from;return from?`From ${from}${end?` to ${end}`:' onwards'}`:(end?`Until ${end}`:'Every week')};
- const startRoutine=()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(newFrom))return;const from=newFrom;if(newKind==='care')void addWeeklyVersion(from,blocks).then(()=>setRoutinePick(from));else void addWorkVersion(from,workWeekly).then(()=>setShiftPick(from));setNewFrom('')};
- const removeRoutine=()=>{if(!selFrom)return;if(!window.confirm(`Delete the routine starting ${selFrom}? Those weeks go back to the previous routine.`))return;void deleteWeeklyVersion(selFrom).then(()=>setRoutinePick(undefined))};
+ const startRoutine=()=>{if(!/^\d{4}-\d{2}-\d{2}$/.test(newFrom))return;const from=newFrom;if(newKind==='care')void addWeeklyVersion(from,blocks).then(()=>showDate(from,from,null));else void addWorkVersion(from,workWeekly).then(()=>showDate(from,null,from));setNewFrom('')};
+ const removeRoutine=()=>{if(!selFrom)return;if(!window.confirm(`Delete the routine starting ${selFrom}? Those weeks go back to the previous routine.`))return;void deleteWeeklyVersion(selFrom).then(()=>{setRoutinePick(undefined);setShiftPick(undefined)})};
  // Issue #25: which Hyatt shift routine is being edited (same rules as the childcare routine, its own periods).
  const [shiftPick,setShiftPick]=useState<string|null|undefined>(undefined);
  const shiftTodayIdx=versionIndexForDate(today,workVersions);
@@ -43,7 +43,12 @@ function ChildcareSchedule(){
  const workWeekly:WorkBlock[]=shiftIdx>=0?workVersions[shiftIdx].weekly:baseShifts;
  const saveShiftRoutine=(next:WorkBlock[])=>shiftFrom?addWorkVersion(shiftFrom,next):saveWorkWeekly(next);
  const shiftLabel=(idx:number)=>{const end=versionEndDate(idx,workVersions);const from=idx<0?null:workVersions[idx].from;return from?`From ${from}${end?` to ${end}`:' onwards'}`:(end?`Until ${end}`:'Every week')};
- const removeShiftRoutine=()=>{if(!shiftFrom)return;if(!window.confirm(`Delete the Hyatt shift routine starting ${shiftFrom}? Those weeks go back to the previous shifts.`))return;void deleteWorkVersion(shiftFrom).then(()=>setShiftPick(undefined))};
+ const removeShiftRoutine=()=>{if(!shiftFrom)return;if(!window.confirm(`Delete the Hyatt shift routine starting ${shiftFrom}? Those weeks go back to the previous shifts.`))return;void deleteWorkVersion(shiftFrom).then(()=>{setRoutinePick(undefined);setShiftPick(undefined)})};
+ // Issue #36: care and Hyatt views always show the periods in effect on one real date, like the Daily page.
+ // `force*` names a just-created version that may not be in state yet.
+ const showDate=(date:string,forceCare?:string|null,forceHyatt?:string|null)=>{const c=versionIndexForDate(date,weeklyVersions);const w=versionIndexForDate(date,workVersions);setRoutinePick(forceCare??(c<0?null:weeklyVersions[c].from));setShiftPick(forceHyatt??(w<0?null:workVersions[w].from))};
+ const pickCare=(idx:number)=>showDate(periodAnchorDate(idx,weeklyVersions,today));
+ const pickHyatt=(idx:number)=>showDate(periodAnchorDate(idx,workVersions,today));
  // Issue #29: carer display names (keys in the schedule never change).
  const name=(c:Carer)=>carerName(c,carerNames);
  const [namesDraft,setNamesDraft]=useState<CarerNames|null>(null);
@@ -81,14 +86,14 @@ function ChildcareSchedule(){
  <header><h1 className="text-2xl font-semibold">Weekly childcare schedule</h1><p className="text-sm text-muted-foreground">Sunday–Saturday · edit each coloured block's carer and time. Changes sync to your Supabase account.</p></header>
  <section className="border rounded-lg p-3 space-y-2" aria-label="Routine periods">
   <div className="flex flex-wrap gap-2 items-center text-sm"><span className="text-xs text-muted-foreground w-12">Care</span>
-   {(()=>{const {visible,past}=splitPastPeriods(today,weeklyVersions,selIdx);return <>{past.length>0&&<select aria-label="Past care routines" className="border rounded-full px-2 py-1 text-xs bg-background text-muted-foreground" value="" onChange={e=>{const idx=Number(e.target.value);setRoutinePick(idx<0?null:weeklyVersions[idx].from)}}><option value="" disabled>Past ({past.length})</option>{past.map(idx=><option key={idx} value={idx}>{routineLabel(idx)}</option>)}</select>}{visible.map(idx=><button type="button" key={idx} onClick={()=>setRoutinePick(idx<0?null:weeklyVersions[idx].from)} className={`rounded-full border px-3 py-1 text-xs ${idx===selIdx?'bg-foreground text-background':''}`}>{routineLabel(idx)}{idx===todayIdx?' · now':''}</button>)}</>})()}
+   {(()=>{const {visible,past}=splitPastPeriods(today,weeklyVersions,selIdx);return <>{past.length>0&&<select aria-label="Past care routines" className="border rounded-full px-2 py-1 text-xs bg-background text-muted-foreground" value="" onChange={e=>pickCare(Number(e.target.value))}><option value="" disabled>Past ({past.length})</option>{past.map(idx=><option key={idx} value={idx}>{routineLabel(idx)}</option>)}</select>}{visible.map(idx=><button type="button" key={idx} onClick={()=>pickCare(idx)} className={`rounded-full border px-3 py-1 text-xs ${idx===selIdx?'bg-foreground text-background':''}`}>{routineLabel(idx)}{idx===todayIdx?' · now':''}</button>)}</>})()}
   </div>
   <div className="flex flex-wrap gap-2 items-center text-sm"><span className="text-xs w-12" style={{color:'#3070C7'}}>Hyatt</span>
-   {(()=>{const {visible,past}=splitPastPeriods(today,workVersions,shiftIdx);return <>{past.length>0&&<select aria-label="Past Hyatt routines" className="border rounded-full px-2 py-1 text-xs bg-background text-muted-foreground" value="" onChange={e=>{const idx=Number(e.target.value);setShiftPick(idx<0?null:workVersions[idx].from)}}><option value="" disabled>Past ({past.length})</option>{past.map(idx=><option key={idx} value={idx}>{shiftLabel(idx)}</option>)}</select>}{visible.map(idx=><button type="button" key={idx} onClick={()=>setShiftPick(idx<0?null:workVersions[idx].from)} className={`rounded-full border px-3 py-1 text-xs ${idx===shiftIdx?'text-white':''}`} style={idx===shiftIdx?{background:'#3070C7',borderColor:'#3070C7'}:undefined}>{shiftLabel(idx)}{idx===shiftTodayIdx?' · now':''}</button>)}</>})()}
+   {(()=>{const {visible,past}=splitPastPeriods(today,workVersions,shiftIdx);return <>{past.length>0&&<select aria-label="Past Hyatt routines" className="border rounded-full px-2 py-1 text-xs bg-background text-muted-foreground" value="" onChange={e=>pickHyatt(Number(e.target.value))}><option value="" disabled>Past ({past.length})</option>{past.map(idx=><option key={idx} value={idx}>{shiftLabel(idx)}</option>)}</select>}{visible.map(idx=><button type="button" key={idx} onClick={()=>pickHyatt(idx)} className={`rounded-full border px-3 py-1 text-xs ${idx===shiftIdx?'text-white':''}`} style={idx===shiftIdx?{background:'#3070C7',borderColor:'#3070C7'}:undefined}>{shiftLabel(idx)}{idx===shiftTodayIdx?' · now':''}</button>)}</>})()}
   </div>
   <div className="flex flex-wrap gap-2 items-center text-xs"><label className="flex items-center gap-2">New routine from <input aria-label="New routine start date" type="date" className="border rounded p-1 bg-background" value={newFrom} onChange={e=>setNewFrom(e.target.value)}/></label><label className="flex items-center gap-1">for <select aria-label="Routine kind" className="border rounded p-1 bg-background" value={newKind} onChange={e=>setNewKind(e.target.value as 'care'|'hyatt')}><option value="care">Care</option><option value="hyatt">Hyatt</option></select></label><button type="button" disabled={!newFrom} onClick={startRoutine} className="border rounded px-3 py-1 disabled:opacity-40">Start (copy of shown)</button>
    <span className="ml-auto flex gap-3">{selFrom&&<button type="button" onClick={removeRoutine} className="underline text-red-600">Delete care routine {selFrom}</button>}{shiftFrom&&<button type="button" onClick={removeShiftRoutine} className="underline text-red-600">Delete Hyatt routine {shiftFrom}</button>}</span></div>
-  <p className="text-xs text-muted-foreground">Care and Hyatt keep their own periods. Showing care <strong>{routineLabel(selIdx)}</strong> and Hyatt <strong>{shiftLabel(shiftIdx)}</strong>; edits apply only to the weeks in those periods. One-off date changes are on the Daily page.</p>
+  <p className="text-xs text-muted-foreground">Care and Hyatt keep their own periods; picking one also shows the other as of the same date. Showing care <strong>{routineLabel(selIdx)}</strong> and Hyatt <strong>{shiftLabel(shiftIdx)}</strong>; edits apply only to the weeks in those periods. One-off date changes are on the Daily page.</p>
  </section>
  <div className="flex flex-wrap gap-4 text-sm">{(Object.keys(colours) as Carer[]).filter(c=>c!=='Unassigned').map(c=><span key={c} className="flex items-center gap-2"><i style={{background:colours[c]}} className="w-3 h-3 rounded-sm"/>{name(c)}</span>)}<span className="flex items-center gap-2"><i style={{background:'#3070C7'}} className="w-3 h-3 rounded-sm"/>{name('Youn')} · Hyatt</span><button type="button" className="text-xs underline" onClick={()=>setNamesDraft(namesDraft?null:{...carerNames})}>{namesDraft?'Close names':'Edit carer names'}</button></div>
  {namesDraft&&<section className="border rounded-lg p-3 space-y-2" aria-label="Carer names">

@@ -102,3 +102,15 @@ export function splitPastPeriods(
   }
   return { visible, past };
 }
+
+/**
+ * Issue #36: one real date inside a period (-1 = base routine), used to keep the care and Hyatt views on the
+ * same date. Today if the period includes today, else its start (future period) or end (past period).
+ */
+export function periodAnchorDate(index: number, versions: { from: string }[], today: string): string {
+  const start = index < 0 ? null : versions[index].from;
+  const end = versionEndDate(index, versions);
+  if (start && today < start) return start;
+  if (end && today > end) return end;
+  return today;
+}

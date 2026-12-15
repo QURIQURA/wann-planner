@@ -89,3 +89,15 @@ test("splitPastPeriods hides periods that ended before today (Issue #34)", async
   // no versions: base never ends
   assert.deepEqual(splitPastPeriods("2026-12-15", [], -1), { visible: [-1], past: [] });
 });
+
+test("periodAnchorDate picks a date inside the period (Issue #36)", async () => {
+  const { periodAnchorDate } = await import("./childcare-routine.ts");
+  const versions = [{ from: "2026-12-14" }, { from: "2026-12-27" }, { from: "2027-01-18" }];
+  assert.equal(periodAnchorDate(0, versions, "2026-12-15"), "2026-12-15"); // current
+  assert.equal(periodAnchorDate(1, versions, "2026-12-15"), "2026-12-27"); // future -> start
+  assert.equal(periodAnchorDate(2, versions, "2026-12-15"), "2027-01-18");
+  assert.equal(periodAnchorDate(-1, versions, "2026-12-15"), "2026-12-13"); // past base -> end
+  assert.equal(periodAnchorDate(-1, [], "2026-12-15"), "2026-12-15");
+  // the anchor maps back to the same period
+  for (const i of [-1, 0, 1, 2]) assert.equal(versionIndexForDate(periodAnchorDate(i, versions, "2026-12-15"), versions), i);
+});
