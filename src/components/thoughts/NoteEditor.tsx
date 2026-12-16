@@ -16,6 +16,7 @@ import {
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { MarkdownEditor } from "./MarkdownEditor";
 import { MarkdownView } from "./MarkdownView";
+import { GoalBoard } from "./GoalBoard";
 import { toEditorText, toStoredText, toggleCheckboxAtLine } from "@/lib/thoughts/links";
 import {
   NOTE_TYPES,
@@ -281,6 +282,8 @@ export function NoteEditor({ note, full, index, onOpenNote, onDeleted, focusMode
       />
 
       <NoteProperties note={note} index={index} onType={(t) => void setField({ note_type: t })} />
+
+      <GoalBoard noteId={note.id} stored={content} index={index} onOpenNote={onOpenNote} />
 
       <div className="mt-6">
         {mode === "edit" ? (
