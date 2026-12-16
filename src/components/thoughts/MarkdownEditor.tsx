@@ -123,8 +123,18 @@ export function MarkdownEditor({
   useLayoutEffect(() => {
     const el = ta.current;
     if (!el) return;
+    // Collapsing to "auto" briefly shrinks the page, which clamps the scroll
+    // container's scrollTop and makes the view jump on every keystroke.
+    // Remember the scroll positions and put them back after resizing.
+    const scrollers: [Element, number][] = [];
+    for (let p = el.parentElement; p; p = p.parentElement) {
+      if (p.scrollTop > 0) scrollers.push([p, p.scrollTop]);
+    }
+    const winY = window.scrollY;
     el.style.height = "auto";
     el.style.height = `${Math.max(el.scrollHeight, 320)}px`;
+    for (const [p, top] of scrollers) p.scrollTop = top;
+    if (window.scrollY !== winY) window.scrollTo(window.scrollX, winY);
     if (pendingSel.current) {
       const [s, e] = pendingSel.current;
       pendingSel.current = null;
