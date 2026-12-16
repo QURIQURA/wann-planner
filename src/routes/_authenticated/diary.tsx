@@ -111,13 +111,29 @@ function DayView({ userId, date, onNavigate }: { userId: string; date: string; o
   const [lastSaved, setLastSaved] = useState<string | null>(null);
   const savedRangeRef = useRef<Range | null>(null);
 
-  // Hydrate editor + resolve sticker signed URLs when entry changes
+  // Which date the editor currently holds. null = still loading, so nothing to save yet.
+  const hydratedDateRef = useRef<string | null>(null);
+  const savingRef = useRef(false);
+  const loaded = entryQ.data !== undefined;
+
+  // Hydrate editor + resolve sticker signed URLs when entry changes.
+  // A refetch (after a save, on window focus, on auth refresh) must not overwrite
+  // the editor while the user is writing: replacing innerHTML moves the caret and
+  // drops whatever was typed since the save.
   useEffect(() => {
-    if (!editorRef.current) return;
+    const el = editorRef.current;
+    if (!el) return;
+    const sameDate = hydratedDateRef.current === date;
+    if (!loaded) {
+      if (!sameDate) { el.innerHTML = ""; hydratedDateRef.current = null; }
+      return;
+    }
     const html = entryQ.data?.content_html ?? "";
-    editorRef.current.innerHTML = html;
+    if (sameDate && (document.activeElement === el || savingRef.current || el.innerHTML === html)) return;
+    el.innerHTML = html;
+    hydratedDateRef.current = date;
     // resolve stickers
-    const imgs = editorRef.current.querySelectorAll<HTMLImageElement>("img[data-sticker-path]");
+    const imgs = el.querySelectorAll<HTMLImageElement>("img[data-sticker-path]");
     imgs.forEach(async (img) => {
       const path = img.dataset.stickerPath!;
       try {
@@ -125,10 +141,14 @@ function DayView({ userId, date, onNavigate }: { userId: string; date: string; o
         img.src = url;
       } catch { /* ignore */ }
     });
-  }, [entryQ.data, date]);
+  }, [entryQ.data, loaded, date]);
 
   const save = useMutation({
+    onMutate: () => { savingRef.current = true; },
+    onSettled: () => { savingRef.current = false; },
     mutationFn: async () => {
+      // Never save an editor that hasn't loaded this date's entry (would blank it).
+      if (hydratedDateRef.current !== date) return;
       const html = editorRef.current?.innerHTML ?? "";
       const text = editorRef.current?.innerText.trim() ?? "";
       const preview = text.slice(0, 80);
@@ -272,7 +292,7 @@ function DayView({ userId, date, onNavigate }: { userId: string; date: string; o
 
       <div
         ref={editorRef}
-        contentEditable
+        contentEditable={loaded}
         suppressContentEditableWarning
         onBlur={() => { saveSelection(); save.mutate(); }}
         className="wann-diary-editor min-h-[400px] card-flat p-6 text-base leading-relaxed focus:outline-none"
