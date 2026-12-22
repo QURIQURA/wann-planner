@@ -1,7 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { format } from "date-fns";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { Check, ChevronDown, ChevronRight } from "lucide-react";
 import { displayTitle, extractLinkIds } from "@/lib/thoughts/links";
 import { summarizeGoalNote, type GoalSummary } from "@/lib/thoughts/goals";
 import {
@@ -19,11 +19,28 @@ interface Props {
   onOpenNote: (id: string) => void;
 }
 
-const hiddenKey = (id: string) => `thought-goalboard-hidden:${id}`;
+const closedKey = (hubId: string, noteId: string) => `thought-goalbox-closed:${hubId}:${noteId}`;
+
+function readFlag(key: string): boolean {
+  try {
+    return localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string, on: boolean) {
+  try {
+    if (on) localStorage.setItem(key, "1");
+    else localStorage.removeItem(key);
+  } catch {
+    /* private mode: keep in memory only */
+  }
+}
 
 /**
- * Progress bars + a card per linked note that has checklist items.
- * Shown automatically; renders nothing when no linked note has a checklist.
+ * One collapsible box per linked note that has checklist items, with a
+ * progress bar per goal. Renders nothing when no linked note has a checklist.
  */
 export function GoalBoard({ noteId, stored, index, onOpenNote }: Props) {
   const linked = useMemo(
@@ -44,24 +61,6 @@ export function GoalBoard({ noteId, stored, index, onOpenNote }: Props) {
     placeholderData: (prev) => prev,
   });
 
-  const [hidden, setHidden] = useState(() => {
-    try {
-      return localStorage.getItem(hiddenKey(noteId)) === "1";
-    } catch {
-      return false;
-    }
-  });
-  const toggle = () => {
-    const v = !hidden;
-    setHidden(v);
-    try {
-      if (v) localStorage.setItem(hiddenKey(noteId), "1");
-      else localStorage.removeItem(hiddenKey(noteId));
-    } catch {
-      /* private mode: keep in memory only */
-    }
-  };
-
   const goals = useMemo(() => {
     const out: { note: ThoughtNote; s: GoalSummary }[] = [];
     for (const n of linked) {
@@ -75,84 +74,118 @@ export function GoalBoard({ noteId, stored, index, onOpenNote }: Props) {
 
   if (!goals.length) return null;
 
-  const done = goals.reduce((a, g) => a + g.s.done, 0);
-  const total = goals.reduce((a, g) => a + g.s.total, 0);
+  return (
+    <section className="mt-5 space-y-2" aria-label="Linked goals">
+      {goals.map(({ note, s }) => (
+        <GoalBox key={note.id} hubId={noteId} note={note} s={s} onOpenNote={onOpenNote} />
+      ))}
+    </section>
+  );
+}
+
+function GoalBox({
+  hubId,
+  note,
+  s,
+  onOpenNote,
+}: {
+  hubId: string;
+  note: ThoughtNote;
+  s: GoalSummary;
+  onOpenNote: (id: string) => void;
+}) {
+  const key = closedKey(hubId, note.id);
+  const [closed, setClosed] = useState(() => readFlag(key));
+  const color = noteColor(note.note_type);
+  const toggle = () => {
+    setClosed(!closed);
+    writeFlag(key, !closed);
+  };
 
   return (
-    <section className="mt-5 border border-border bg-muted/20" aria-label="Linked goals">
-      <button
-        type="button"
-        onClick={toggle}
-        className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-muted/40"
-      >
-        {hidden ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
-        <span className="label-caps">Progress</span>
-        <span className="ml-auto text-[11px] tabular-nums text-muted-foreground">
-          {goals.length} notes · {done}/{total} done
+    <div className="border border-border bg-muted/20" style={{ borderLeft: `3px solid ${color}` }}>
+      <div className="flex items-center gap-2 px-3 py-2">
+        <button
+          type="button"
+          onClick={toggle}
+          aria-expanded={!closed}
+          className="flex min-w-0 flex-1 items-center gap-2 text-left"
+        >
+          {closed ? (
+            <ChevronRight size={14} className="shrink-0" />
+          ) : (
+            <ChevronDown size={14} className="shrink-0" />
+          )}
+          <span className="truncate text-sm font-medium">{displayTitle(note)}</span>
+        </button>
+        <span className="hidden w-24 sm:block">
+          <Bar percent={s.percent} color={color} />
         </span>
-      </button>
+        <span className="shrink-0 text-[11px] tabular-nums text-muted-foreground">
+          {s.percent}% · {s.done}/{s.total}
+        </span>
+      </div>
 
-      {!hidden && (
-        <div className="px-3 pb-3">
-          <ul className="space-y-1.5 pt-1">
-            {goals.map(({ note, s }) => (
-              <li key={note.id}>
-                <button
-                  type="button"
-                  onClick={() => onOpenNote(note.id)}
-                  className="grid w-full grid-cols-[minmax(4.5rem,8rem)_1fr_auto] items-center gap-2 text-left hover:opacity-80"
-                >
-                  <span className="truncate text-sm">{displayTitle(note)}</span>
-                  <Bar percent={s.percent} color={noteColor(note.note_type)} />
-                  <span className="w-[4.5rem] text-right text-[11px] tabular-nums text-muted-foreground">
-                    {s.percent}% · {s.done}/{s.total}
+      {!closed && (
+        <div className="border-t border-border px-3 pb-3 pt-2">
+          {s.summary && (
+            <p className="mb-2 text-[13px] leading-snug text-foreground/80">“{s.summary}”</p>
+          )}
+          <ul className="space-y-2.5">
+            {s.goals.map((g, i) => (
+              <li key={i} className="grid grid-cols-[1fr_auto] items-start gap-x-3 gap-y-1">
+                <span className="flex min-w-0 items-start gap-1.5">
+                  <span
+                    className="mt-[3px] flex h-3.5 w-3.5 shrink-0 items-center justify-center border border-border"
+                    style={
+                      g.percent === 100 ? { background: color, borderColor: color } : undefined
+                    }
+                    aria-hidden
+                  >
+                    {g.percent === 100 && <Check size={10} className="text-white" />}
                   </span>
-                </button>
+                  <span className="min-w-0">
+                    <span
+                      className={`block text-[13px] leading-snug ${g.percent === 100 ? "text-muted-foreground line-through" : ""}`}
+                    >
+                      {g.text}
+                    </span>
+                    {g.how && (
+                      <span className="block text-[11px] leading-snug text-muted-foreground">
+                        {g.how}
+                      </span>
+                    )}
+                  </span>
+                </span>
+                <span className="w-[4.5rem] pt-[1px] text-right text-[11px] tabular-nums text-muted-foreground">
+                  {g.steps ? `${g.percent}% · ${g.stepsDone}/${g.steps}` : `${g.percent}%`}
+                </span>
+                <span className="col-span-2 flex pl-5">
+                  <Bar percent={g.percent} color={color} />
+                </span>
               </li>
             ))}
           </ul>
-
-          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-            {goals.map(({ note, s }) => (
-              <button
-                key={note.id}
-                type="button"
-                onClick={() => onOpenNote(note.id)}
-                className="flex flex-col gap-2 border border-border bg-background p-3 text-left hover:bg-muted/40"
-                style={{ borderTop: `3px solid ${noteColor(note.note_type)}` }}
-              >
-                <span className="truncate text-sm font-medium">{displayTitle(note)}</span>
-                {s.summary && (
-                  <span className="line-clamp-2 text-[13px] leading-snug text-foreground/80">
-                    “{s.summary}”
-                  </span>
-                )}
-                <span className="flex items-center gap-2">
-                  <Bar percent={s.percent} color={noteColor(note.note_type)} />
-                  <span className="text-[11px] tabular-nums text-muted-foreground">
-                    {s.percent}%
-                  </span>
-                </span>
-                <span className="text-[12px] leading-snug">
-                  <span className="label-caps text-muted-foreground">Next </span>
-                  {s.next ?? <span className="text-muted-foreground">All done</span>}
-                </span>
-                <span className="mt-auto text-[11px] text-muted-foreground">
-                  Edited {format(new Date(note.updated_at), "d MMM yyyy")}
-                </span>
-              </button>
-            ))}
+          <div className="mt-3 flex items-center justify-between text-[11px] text-muted-foreground">
+            <span>Edited {format(new Date(note.updated_at), "d MMM yyyy")}</span>
+            <button
+              type="button"
+              onClick={() => onOpenNote(note.id)}
+              className="label-caps hover:text-foreground"
+            >
+              Open note →
+            </button>
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 }
 
 function Bar({ percent, color }: { percent: number; color: string }) {
   return (
     <span
-      className="relative block h-2 flex-1 overflow-hidden bg-muted"
+      className="relative block h-1.5 flex-1 overflow-hidden bg-muted"
       role="progressbar"
       aria-valuenow={percent}
       aria-valuemin={0}
