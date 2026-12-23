@@ -44,7 +44,7 @@ export function displayTitle(note: LinkableNote | undefined | null): string {
 }
 
 /** Characters that would break [[...]] parsing are replaced in link labels. */
-function safeLabel(s: string): string {
+export function safeLabel(s: string): string {
   return s.replace(/[[\]|\n]/g, " ").trim() || "Untitled";
 }
 
@@ -167,4 +167,41 @@ export function toggleCheckboxAtLine(text: string, line: number): string {
     (_w, pre: string, mark: string) => `${pre}[${mark === " " ? "x" : " "}]`,
   );
   return lines.join("\n");
+}
+
+const LINE_PREFIX_RE = /^(\s*(?:(?:>|#{1,6}|[-*+](?: \[[ xX]\])?|\d+[.)])\s+)*)(.*)$/;
+
+/** Split a line into its markdown prefix and the note title it would link to, or null to skip it. */
+export function lineToTitle(line: string): { prefix: string; title: string } | null {
+  if (/\[\[|\]\(|https?:\/\//.test(line) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) return null;
+  const m = LINE_PREFIX_RE.exec(line);
+  if (!m) return null;
+  const title = m[2]
+    .replace(/\*\*|`/g, "")
+    .replace(/[[\]|]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+  return title ? { prefix: m[1], title } : null;
+}
+
+/** Unique titles (first spelling wins) that `linkLines` would link in this block. */
+export function linkableTitles(block: string): string[] {
+  const out = new Map<string, string>();
+  for (const line of block.split("\n")) {
+    const t = lineToTitle(line)?.title;
+    if (t && !out.has(t.toLowerCase())) out.set(t.toLowerCase(), t);
+  }
+  return [...out.values()];
+}
+
+/** Turn each line into `[[label]]`; titles missing from `labels` (lower-case keys) stay as text. */
+export function linkLines(block: string, labels: Map<string, string>): string {
+  return block
+    .split("\n")
+    .map((line) => {
+      const p = lineToTitle(line);
+      const label = p && labels.get(p.title.toLowerCase());
+      return p && label ? `${p.prefix}[[${label}]]` : line;
+    })
+    .join("\n");
 }

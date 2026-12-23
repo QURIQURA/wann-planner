@@ -9,6 +9,8 @@ import {
   toViewMarkdown,
   linkContext,
   toggleCheckboxAtLine,
+  linkableTitles,
+  linkLines,
 } from "./links.ts";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -67,4 +69,18 @@ test("toggle nth checkbox", () => {
   assert.equal(toggleCheckboxAtLine(t, 2), "- [ ] a\n- [ ] b\n1. [ ] c");
   assert.equal(toggleCheckboxAtLine(t, 3), "- [ ] a\n- [x] b\n1. [x] c");
   assert.equal(toggleCheckboxAtLine("plain", 1), "plain");
+});
+
+test("lines become links, keeping list markers and skipping links, images and dividers", () => {
+  const block = "- [ ] Rights\n\n# New   idea\nnew idea\n---\n[[Identity]]\n![x](thought-image:a)";
+  assert.deepEqual(linkableTitles(block), ["Rights", "New idea"]);
+  const labels = new Map([
+    ["rights", "Rights"],
+    ["new idea", "New idea"],
+  ]);
+  assert.equal(
+    linkLines(block, labels),
+    "- [ ] [[Rights]]\n\n# [[New idea]]\n[[New idea]]\n---\n[[Identity]]\n![x](thought-image:a)",
+  );
+  assert.equal(linkLines("Rights\nOther", new Map([["rights", "Rights"]])), "[[Rights]]\nOther");
 });
