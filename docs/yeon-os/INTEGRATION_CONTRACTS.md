@@ -1,5 +1,5 @@
 # YEON OS — Integration Contracts & Implementation Audit
-Updated 2026-11-15. Evidence: live Supabase schema/function metadata and GitHub source on default branches. **No end-to-end writes, deployment, or user-facing smoke tests performed.**
+Updated 2026-12-15 (B, C from wann-planner#1 audit). Originally 2026-11-15. Evidence: live Supabase schema/function metadata and GitHub source on default branches. **No end-to-end writes, deployment, or user-facing smoke tests performed.**
 
 ## Status definitions
 - **Implemented**: corresponding code, SQL function or enabled trigger exists; runtime success not implied.
@@ -21,20 +21,19 @@ Updated 2026-11-15. Evidence: live Supabase schema/function metadata and GitHub 
 - `shco_order_requests` and `orders` tables both exist. Current observed table row counts are nonzero; this does not prove a particular handoff succeeded.
 - The accepted request initially inserts a Pilot order with `INTAKE` status. This is distinct from a later Pilot `CONFIRMED` state.
 
-### B. Pilot CONFIRMED order → Planner — IMPLEMENTED, NOT END-TO-END VERIFIED
-- SHCS DB `public.sync_confirmed_order_to_planner()` is attached to `public.orders` via `trg_sync_confirmed_order_to_planner` AFTER INSERT/UPDATE.
-- Trigger only proceeds for relevant orders with status `CONFIRMED`; excludes POPUP orders.
-- WANN DB `public.sync_kora_order(...)` supports project creation/update, Delivery task and an optional order-link task; uses stable IDs and upsert semantics.
-- The SHCS trigger code references a Vault secret named `wann_os_secret_key`; secret contents were **not** read.
-- Existing project/task linking should be preserved. Do not describe this integration as merely proposed.
-- Runtime delivery, network responses and identity permissions require explicit verification.
+### B. Pilot cake order → Planner — VERIFIED (2026-11-15 audit, #1); gap fixes PROPOSED (pastry-pilot#116)
+- SHCS DB trigger `trg_sync_confirmed_order_to_planner` (AFTER INSERT/UPDATE on `orders`) → `net.http_post` → WANN RPC `public.sync_kora_order(p_project, p_delivery_task, p_order_link_task)`. Source of truth for the trigger: `QURIQURA/pastry-pilot` migrations.
+- Verified: every cake order that passed through `CONFIRMED` had its Planner project, Delivery/Pickup task and order-link task with correct parent and owner; re-sync upserts by the ids stored in `orders.wann_*` (idempotent); due date/time in Australia/Sydney.
+- Security: `sync_kora_order` is executable by `postgres`/`service_role` only (anon/authenticated revoked; legacy 2-argument overload removed). Verified live 2026-12-14. The caller authenticates with Vault secret `wann_os_secret_key` (contents not read).
+- Current gaps (live until pastry-pilot#116 is deployed): sync only while status is `CONFIRMED`; no per-order request log or re-send; 5 s timeout; link tasks point to the old Lovable preview URL.
+- Proposed contract after #116: `CONFIRMED`, `DESIGN`, `PRODUCTION`, `FINAL_TOUCH`, `DELIVERY` create or update; `COMPLETED` updates only an existing project; `INTAKE` never. Requests logged in SHCS `planner_sync_requests` / `planner_sync_recent`; manual re-send `resync_order_to_planner(order_id)`; link `https://quriqura-kora-pilot.oompaya.workers.dev/orders/<id>`. Payload shape unchanged.
+- No cancellation path: `orders` has no CANCELLED status for cakes; Planner cleanup on cancel is not defined.
 
-### C. Pilot popup → Planner — IMPLEMENTED, NOT END-TO-END VERIFIED
-- SHCS DB `public.sync_popup_order_to_planner()` is attached to `orders` via BEFORE INSERT/UPDATE trigger `b_sync_popup_order_to_planner`.
-- Function handles POPUP orders, confirmed/production stages and existing linked projects, using `wann_project_id` and `wann_order_link_task_id`; uses `net.http_post`.
-- WANN DB `public.sync_kora_popup(...)` upserts Planner project and link task and re-associates existing production tasks.
-- Current trigger has an explicit single-user ownership condition. Do not assume family-wide multi-user support.
-- Existing implementation should be audited for delivery success and retries before changes.
+### C. Pilot popup → Planner — VERIFIED (2026-11-15 audit, one popup); retry UNVERIFIED
+- SHCS DB BEFORE INSERT/UPDATE trigger `b_sync_popup_order_to_planner` → WANN `public.sync_kora_popup(...)` (service_role only, ownership checks). Upserts project and link task (with start/end time) and re-parents linked production tasks.
+- Verified on SND-001: project, link task and 8 production tasks attached; update reached Planner within ~1 s.
+- Trigger requires the owner's signed-in session (`auth.uid()`), so service-role/SQL-editor updates to POPUP orders raise; single-user ids are hard-coded by design.
+- pastry-pilot#116 changes only the link URL and adds the request log; re-send for popups is by saving the pop-up in Pilot.
 
 ### D. Planner childcare schedule persistence — IMPLEMENTED, NOT END-TO-END VERIFIED
 - WANN `public.childcare_schedules` exists with RLS enabled and a nonzero row count.
