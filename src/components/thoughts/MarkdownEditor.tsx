@@ -15,13 +15,20 @@ import {
   Redo2,
 } from "lucide-react";
 import { toast } from "sonner";
-import { displayTitle, type LinkableNote } from "@/lib/thoughts/links";
+import {
+  displayTitle,
+  linkLines,
+  linkableTitles,
+  safeLabel,
+  type LinkableNote,
+} from "@/lib/thoughts/links";
 
 /**
  * Markdown editor: a growing textarea with a formatting toolbar, its own
  * undo/redo history (so toolbar edits are undoable), list continuation,
  * [[wiki link]] autocomplete (link an existing note or create one in place)
- * and image paste/drop/upload.
+ * and image paste/drop/upload. Selected lines, or text dragged to another
+ * place in the note, can be turned into note links after a confirm bar.
  */
 
 interface Props {
@@ -35,6 +42,17 @@ interface Props {
   onUploadImage: (file: File) => Promise<string>;
   placeholder?: string;
   autoFocus?: boolean;
+}
+
+/** Text waiting for the user to confirm turning it into links. */
+interface LinkOffer {
+  s: number;
+  e: number;
+  /** Editor text the range refers to; the offer is void once it changes. */
+  v: string;
+  titles: string[];
+  /** Dropped whole lines must not run into the text around them. */
+  ownLines: boolean;
 }
 
 interface Snap {
@@ -111,11 +129,16 @@ export function MarkdownEditor({
     null,
   );
   const [acIdx, setAcIdx] = useState(0);
+  const [offer, setOffer] = useState<LinkOffer | null>(null);
+  const [linking, setLinking] = useState(false);
+  // Set while text selected in this editor is being dragged.
+  const drag = useRef<{ text: string; wholeLines: boolean } | null>(null);
 
   // Reset history when a different note is loaded.
   useEffect(() => {
     hist.current = { stack: [{ v: value, s: 0, e: 0 }], idx: 0, lastAt: 0 };
     setAc(null);
+    setOffer(null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [currentNoteId]);
 
@@ -257,8 +280,83 @@ export function MarkdownEditor({
     apply(next, urlStart, urlStart + 8);
   };
 
+  const noteByTitle = useMemo(() => {
+    const m = new Map<string, LinkableNote>();
+    for (const n of notes) {
+      const k = displayTitle(n).replace(/\s+/g, " ").trim().toLowerCase();
+      if (n.id !== currentNoteId && !m.has(k)) m.set(k, n);
+    }
+    return m;
+  }, [notes, currentNoteId]);
+
+  const offerLinks = (s: number, e: number, ownLines: boolean) => {
+    const v = ta.current!.value;
+    const titles = linkableTitles(v.slice(s, e));
+    setAc(null);
+    setOffer(titles.length ? { s, e, v, titles, ownLines } : null);
+    return titles.length > 0;
+  };
+
+  const acceptOffer = async () => {
+    if (!offer || linking) return;
+    setLinking(true);
+    const labels = new Map<string, string>();
+    let created = 0;
+    try {
+      for (const t of offer.titles) {
+        const key = t.toLowerCase();
+        let n = noteByTitle.get(key);
+        if (!n) {
+          n = await onCreateNote(t);
+          created += 1;
+        }
+        const label = safeLabel(displayTitle(n));
+        onLinkPicked(label, n.id);
+        labels.set(key, label);
+      }
+    } catch (err) {
+      toast.error(`Could not create note: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    setLinking(false);
+    setOffer(null);
+    // Lines whose note could not be created stay as text.
+    if (!labels.size || ta.current?.value !== offer.v) return;
+    const { s, e, v, ownLines } = offer;
+    const pre = ownLines && s > 0 && v[s - 1] !== "\n" ? "\n" : "";
+    const post = ownLines && e < v.length && v[e] !== "\n" && v[e - 1] !== "\n" ? "\n" : "";
+    const block = pre + linkLines(v.slice(s, e), labels);
+    apply(v.slice(0, s) + block + post + v.slice(e), s + block.length);
+    toast.success(
+      `Linked ${labels.size} ${labels.size === 1 ? "note" : "notes"}${created ? ` · ${created} new` : ""}`,
+    );
+  };
+
+  /** After a drag inside the editor the browser has moved the text; offer to link it. */
+  const offerDropped = (d: { text: string; wholeLines: boolean }) => {
+    const el = ta.current;
+    if (!el) return;
+    const e = el.selectionEnd;
+    const s = e - d.text.length;
+    if (s < 0 || el.value.slice(s, e) !== d.text) return;
+    offerLinks(s, e, d.wholeLines);
+  };
+
   const internalLink = () => {
-    const { s, e, v } = sel();
+    const { s: s0, e: e0, v } = sel();
+    // Ignore line breaks caught at the edges of the selection.
+    const picked = v.slice(s0, e0);
+    const s = picked.trim() ? s0 + /^\n*/.exec(picked)![0].length : s0;
+    const e = picked.trim() ? e0 - /\n*$/.exec(picked)![0].length : e0;
+    if (v.slice(s, e).includes("\n")) {
+      const ls = v.lastIndexOf("\n", s - 1) + 1;
+      let le = v.indexOf("\n", e);
+      if (le === -1) le = v.length;
+      ta.current!.focus();
+      ta.current!.setSelectionRange(ls, le);
+      if (!offerLinks(ls, le, false)) toast.info("Nothing to link in the selected lines");
+      return;
+    }
+    setOffer(null);
     const inner = v.slice(s, e);
     const next = `${v.slice(0, s)}[[${inner}${v.slice(e)}`;
     apply(next, s + 2 + inner.length);
@@ -384,6 +482,12 @@ export function MarkdownEditor({
         return;
       }
     }
+    if (offer && e.key === "Escape") {
+      e.preventDefault();
+      e.stopPropagation();
+      setOffer(null);
+      return;
+    }
     if (ac && e.key === "Escape") {
       e.preventDefault();
       setAc(null);
@@ -439,6 +543,7 @@ export function MarkdownEditor({
   const btn =
     "p-1.5 hover:bg-muted text-muted-foreground hover:text-foreground disabled:opacity-30";
   const h = hist.current;
+  const newCount = offer ? offer.titles.filter((t) => !noteByTitle.has(t.toLowerCase())).length : 0;
 
   return (
     <div className="relative">
@@ -492,7 +597,12 @@ export function MarkdownEditor({
         <button type="button" className={btn} onClick={extLink} title="External link (Ctrl+K)">
           <Link2 size={15} />
         </button>
-        <button type="button" className={btn} onClick={internalLink} title="Link a note ([[ )">
+        <button
+          type="button"
+          className={btn}
+          onClick={internalLink}
+          title="Link a note ([[ ). Select lines first to link each one"
+        >
           <Brackets size={15} />
         </button>
         <button
@@ -534,20 +644,71 @@ export function MarkdownEditor({
             void uploadFiles(files);
           }}
         />
+        {offer && offer.v === value && (
+          <div
+            className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-1.5 pb-0.5 text-xs"
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <span className="text-muted-foreground">
+              {offer.titles.length === 1
+                ? `Link “${offer.titles[0].slice(0, 40)}${offer.titles[0].length > 40 ? "…" : ""}”`
+                : `Link ${offer.titles.length} lines`}
+              {newCount > 0 && ` · creates ${newCount} new ${newCount === 1 ? "note" : "notes"}`}
+            </span>
+            <button
+              type="button"
+              disabled={linking}
+              onClick={() => void acceptOffer()}
+              className="border border-foreground px-2 py-0.5 hover:bg-muted disabled:opacity-50"
+            >
+              {linking ? "Linking…" : "Make links"}
+            </button>
+            <button
+              type="button"
+              disabled={linking}
+              onClick={() => setOffer(null)}
+              className="border border-border px-2 py-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
+            >
+              Keep as text
+            </button>
+          </div>
+        )}
       </div>
       <textarea
         ref={ta}
         value={value}
         autoFocus={autoFocus}
+        readOnly={linking}
         placeholder={placeholder ?? "Write freely. Type [[ to link a note."}
         onChange={(e) => {
           record({ v: e.target.value, s: e.target.selectionStart, e: e.target.selectionEnd }, true);
           onChange(e.target.value);
-          requestAnimationFrame(detectAc);
+          const dropped =
+            (e.nativeEvent as InputEvent).inputType === "insertFromDrop" ? drag.current : null;
+          requestAnimationFrame(() => {
+            detectAc();
+            if (dropped) offerDropped(dropped);
+          });
+        }}
+        onDragStart={() => {
+          const { s, e, v } = sel();
+          const text = v.slice(s, e);
+          const wholeLines =
+            text.includes("\n") ||
+            ((s === 0 || v[s - 1] === "\n") && (e === v.length || v[e] === "\n"));
+          drag.current = text.trim() ? { text, wholeLines } : null;
+        }}
+        onDragEnd={() => {
+          drag.current = null;
         }}
         onKeyDown={onKeyDown}
         onClick={detectAc}
-        onBlur={() => setTimeout(() => setAc(null), 150)}
+        onBlur={() =>
+          setTimeout(() => {
+            // Toolbar buttons blur the text only briefly; keep the menu they opened.
+            if (document.activeElement !== ta.current) setAc(null);
+          }, 150)
+        }
         onPaste={(e) => {
           const files = Array.from(e.clipboardData.files ?? []);
           if (files.some((f) => f.type.startsWith("image/"))) {
