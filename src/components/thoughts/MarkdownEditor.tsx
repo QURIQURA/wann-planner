@@ -18,6 +18,7 @@ import { toast } from "sonner";
 import {
   displayTitle,
   linkLines,
+  linkTargetAt,
   linkableTitles,
   safeLabel,
   type LinkableNote,
@@ -28,7 +29,8 @@ import {
  * undo/redo history (so toolbar edits are undoable), list continuation,
  * [[wiki link]] autocomplete (link an existing note or create one in place)
  * and image paste/drop/upload. Selected lines, or text dragged to another
- * place in the note, can be turned into note links after a confirm bar.
+ * place in the note, can be turned into note links (one per line, or all in
+ * one new note) after a confirm bar.
  */
 
 interface Props {
@@ -38,7 +40,12 @@ interface Props {
   currentNoteId: string;
   /** Called when the user picks a note in the [[ autocomplete. */
   onLinkPicked: (label: string, noteId: string) => void;
-  onCreateNote: (title: string) => Promise<LinkableNote>;
+  /** `content` is editor text; the caller converts its links for storage. */
+  onCreateNote: (title: string, content?: string) => Promise<LinkableNote>;
+  /** Append editor text to the end of an existing note. */
+  onAddToNote: (noteId: string, content: string) => Promise<void>;
+  /** The note a [[link target]] written in this editor points to. */
+  resolveLink: (target: string) => LinkableNote | null;
   onUploadImage: (file: File) => Promise<string>;
   placeholder?: string;
   autoFocus?: boolean;
@@ -51,14 +58,32 @@ interface LinkOffer {
   /** Editor text the range refers to; the offer is void once it changes. */
   v: string;
   titles: string[];
+  /** More than one non-empty line, so the text can also go into one note. */
+  multi: boolean;
   /** Dropped whole lines must not run into the text around them. */
   ownLines: boolean;
+  /** Set when the text was dropped on a [[link]]: the note it would move into. */
+  into?: { id: string | null; label: string };
 }
 
 interface Snap {
   v: string;
   s: number;
   e: number;
+}
+
+interface History {
+  stack: Snap[];
+  idx: number;
+  lastAt: number;
+}
+
+/** Text being dragged inside the editor, and the state to go back to. */
+interface DragState {
+  text: string;
+  wholeLines: boolean;
+  before: Snap;
+  hist: History;
 }
 
 const MIRROR_PROPS = [
@@ -113,13 +138,15 @@ export function MarkdownEditor({
   currentNoteId,
   onLinkPicked,
   onCreateNote,
+  onAddToNote,
+  resolveLink,
   onUploadImage,
   placeholder,
   autoFocus,
 }: Props) {
   const ta = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
-  const hist = useRef<{ stack: Snap[]; idx: number; lastAt: number }>({
+  const hist = useRef<History>({
     stack: [{ v: value, s: 0, e: 0 }],
     idx: 0,
     lastAt: 0,
@@ -131,8 +158,10 @@ export function MarkdownEditor({
   const [acIdx, setAcIdx] = useState(0);
   const [offer, setOffer] = useState<LinkOffer | null>(null);
   const [linking, setLinking] = useState(false);
+  // Title being typed for "put in one note"; null while choosing.
+  const [oneTitle, setOneTitle] = useState<string | null>(null);
   // Set while text selected in this editor is being dragged.
-  const drag = useRef<{ text: string; wholeLines: boolean } | null>(null);
+  const drag = useRef<DragState | null>(null);
 
   // Reset history when a different note is loaded.
   useEffect(() => {
@@ -291,10 +320,72 @@ export function MarkdownEditor({
 
   const offerLinks = (s: number, e: number, ownLines: boolean) => {
     const v = ta.current!.value;
-    const titles = linkableTitles(v.slice(s, e));
+    const block = v.slice(s, e);
+    const titles = linkableTitles(block);
+    const multi = block.split("\n").filter((l) => l.trim()).length > 1;
+    const ok = titles.length > 0 || multi;
     setAc(null);
-    setOffer(titles.length ? { s, e, v, titles, ownLines } : null);
-    return titles.length > 0;
+    setOneTitle(null);
+    setOffer(ok ? { s, e, v, titles, multi, ownLines } : null);
+    return ok;
+  };
+
+  /** Swap the offered range for `block`, keeping dropped whole lines on their own lines. */
+  const replaceOffered = ({ s, e, v, ownLines }: LinkOffer, block: string) => {
+    const pre = ownLines && s > 0 && v[s - 1] !== "\n" ? "\n" : "";
+    const post = ownLines && e < v.length && v[e] !== "\n" && v[e - 1] !== "\n" ? "\n" : "";
+    apply(v.slice(0, s) + pre + block + post + v.slice(e), s + pre.length + block.length);
+  };
+
+  const oneLabel = oneTitle?.trim() ? safeLabel(oneTitle) : "";
+  const oneTaken = !!oneLabel && noteByTitle.has(oneLabel.replace(/\s+/g, " ").toLowerCase());
+
+  /** Move the offered text into one note, new or existing, and leave a single link to it. */
+  const acceptOne = async () => {
+    if (!offer || linking || !oneLabel) return;
+    const block = offer.v.slice(offer.s, offer.e);
+    const body = block.replace(/^\n+|\n+$/g, "");
+    setLinking(true);
+    try {
+      let id = noteByTitle.get(oneLabel.replace(/\s+/g, " ").toLowerCase())?.id;
+      if (id) await onAddToNote(id, body);
+      else id = (await onCreateNote(oneLabel, body)).id;
+      // The text leaves this note only once the other note holds it.
+      if (ta.current?.value === offer.v) {
+        onLinkPicked(oneLabel, id);
+        replaceOffered(
+          offer,
+          block.replace(body, () => `[[${oneLabel}]]`),
+        );
+      }
+      setOffer(null);
+      toast.success(`Moved into “${oneLabel}”`);
+    } catch (err) {
+      toast.error(`Could not move text: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    setLinking(false);
+  };
+
+  /** Move the offered text into the note whose link it was dropped on. */
+  const acceptInto = async () => {
+    if (!offer?.into || linking) return;
+    const { s, e, v, into } = offer;
+    const body = v.slice(s, e).replace(/^\n+|\n+$/g, "");
+    setLinking(true);
+    try {
+      if (into.id) await onAddToNote(into.id, body);
+      else onLinkPicked(into.label, (await onCreateNote(into.label, body)).id);
+      if (ta.current?.value === v) {
+        // Whole lines take their line break with them.
+        const end = offer.ownLines && v[e] === "\n" && v[e - 1] !== "\n" ? e + 1 : e;
+        apply(v.slice(0, s) + v.slice(end), s);
+      }
+      setOffer(null);
+      toast.success(`Moved into “${into.label}”`);
+    } catch (err) {
+      toast.error(`Could not move text: ${err instanceof Error ? err.message : String(err)}`);
+    }
+    setLinking(false);
   };
 
   const acceptOffer = async () => {
@@ -321,24 +412,42 @@ export function MarkdownEditor({
     setOffer(null);
     // Lines whose note could not be created stay as text.
     if (!labels.size || ta.current?.value !== offer.v) return;
-    const { s, e, v, ownLines } = offer;
-    const pre = ownLines && s > 0 && v[s - 1] !== "\n" ? "\n" : "";
-    const post = ownLines && e < v.length && v[e] !== "\n" && v[e - 1] !== "\n" ? "\n" : "";
-    const block = pre + linkLines(v.slice(s, e), labels);
-    apply(v.slice(0, s) + block + post + v.slice(e), s + block.length);
+    replaceOffered(offer, linkLines(offer.v.slice(offer.s, offer.e), labels));
     toast.success(
       `Linked ${labels.size} ${labels.size === 1 ? "note" : "notes"}${created ? ` · ${created} new` : ""}`,
     );
   };
 
   /** After a drag inside the editor the browser has moved the text; offer to link it. */
-  const offerDropped = (d: { text: string; wholeLines: boolean }) => {
+  const offerDropped = (d: DragState) => {
     const el = ta.current;
     if (!el) return;
     const e = el.selectionEnd;
     const s = e - d.text.length;
     if (s < 0 || el.value.slice(s, e) !== d.text) return;
-    offerLinks(s, e, d.wholeLines);
+    const target = linkTargetAt(el.value.slice(0, s) + el.value.slice(e), s);
+    if (target === null) {
+      offerLinks(s, e, d.wholeLines);
+      return;
+    }
+    // Dropped on a link: undo the move, which split the link, and offer that note instead.
+    hist.current = d.hist;
+    pendingSel.current = [d.before.s, d.before.e];
+    onChange(d.before.v);
+    const note = resolveLink(target);
+    if (note?.id === currentNoteId) {
+      toast.info("That link points to this note");
+      return;
+    }
+    setAc(null);
+    setOneTitle(null);
+    setOffer({
+      ...d.before,
+      titles: [],
+      multi: false,
+      ownLines: d.wholeLines,
+      into: { id: note?.id ?? null, label: note ? displayTitle(note) : target },
+    });
   };
 
   const internalLink = () => {
@@ -649,27 +758,97 @@ export function MarkdownEditor({
             className="flex w-full flex-wrap items-center gap-2 border-t border-border pt-1.5 pb-0.5 text-xs"
             onMouseDown={(e) => e.preventDefault()}
           >
-            <span className="text-muted-foreground">
-              {offer.titles.length === 1
-                ? `Link “${offer.titles[0].slice(0, 40)}${offer.titles[0].length > 40 ? "…" : ""}”`
-                : `Link ${offer.titles.length} lines`}
-              {newCount > 0 && ` · creates ${newCount} new ${newCount === 1 ? "note" : "notes"}`}
-            </span>
-            <button
-              type="button"
-              disabled={linking}
-              onClick={() => void acceptOffer()}
-              className="border border-foreground px-2 py-0.5 hover:bg-muted disabled:opacity-50"
-            >
-              {linking ? "Linking…" : "Make links"}
-            </button>
+            {offer.into ? (
+              <>
+                <span className="text-muted-foreground">
+                  Move the text into “{offer.into.label}”
+                  {offer.into.id === null && " · creates 1 new note"}
+                </span>
+                <button
+                  type="button"
+                  disabled={linking}
+                  onClick={() => void acceptInto()}
+                  className="border border-foreground px-2 py-0.5 hover:bg-muted disabled:opacity-50"
+                >
+                  {linking ? "Moving…" : "Move into note"}
+                </button>
+              </>
+            ) : oneTitle === null ? (
+              <>
+                {offer.titles.length > 0 && (
+                  <>
+                    <span className="text-muted-foreground">
+                      {offer.titles.length === 1
+                        ? `Link “${offer.titles[0].slice(0, 40)}${offer.titles[0].length > 40 ? "…" : ""}”`
+                        : `Link ${offer.titles.length} lines`}
+                      {newCount > 0 &&
+                        ` · creates ${newCount} new ${newCount === 1 ? "note" : "notes"}`}
+                    </span>
+                    <button
+                      type="button"
+                      disabled={linking}
+                      onClick={() => void acceptOffer()}
+                      className="border border-foreground px-2 py-0.5 hover:bg-muted disabled:opacity-50"
+                    >
+                      {linking ? "Linking…" : offer.multi ? "Link each line" : "Make link"}
+                    </button>
+                  </>
+                )}
+                {offer.multi && (
+                  <button
+                    type="button"
+                    disabled={linking}
+                    onClick={() => setOneTitle(offer.titles[0] ?? "")}
+                    className="border border-foreground px-2 py-0.5 hover:bg-muted disabled:opacity-50"
+                  >
+                    Put in one note
+                  </button>
+                )}
+              </>
+            ) : (
+              <>
+                <input
+                  autoFocus
+                  value={oneTitle}
+                  onChange={(e) => setOneTitle(e.target.value)}
+                  onFocus={(e) => e.target.select()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onKeyDown={(e) => {
+                    if (e.nativeEvent.isComposing) return;
+                    if (e.key === "Enter") {
+                      e.preventDefault();
+                      void acceptOne();
+                    } else if (e.key === "Escape") {
+                      e.stopPropagation();
+                      setOffer(null);
+                      ta.current?.focus();
+                    }
+                  }}
+                  readOnly={linking}
+                  aria-label="Title of the note"
+                  placeholder="Title of the note"
+                  className="min-w-0 flex-1 basis-48 border border-border bg-transparent px-2 py-0.5 outline-none focus:border-foreground"
+                />
+                <button
+                  type="button"
+                  disabled={linking || !oneLabel}
+                  onClick={() => void acceptOne()}
+                  className="border border-foreground px-2 py-0.5 hover:bg-muted disabled:opacity-50"
+                >
+                  {linking ? "Moving…" : oneTaken ? "Add to note" : "Create note"}
+                </button>
+                {oneTaken && (
+                  <span className="text-muted-foreground">Adds to the end of that note</span>
+                )}
+              </>
+            )}
             <button
               type="button"
               disabled={linking}
               onClick={() => setOffer(null)}
               className="border border-border px-2 py-0.5 text-muted-foreground hover:text-foreground disabled:opacity-50"
             >
-              Keep as text
+              {offer.into ? "Cancel" : "Keep as text"}
             </button>
           </div>
         )}
@@ -696,7 +875,14 @@ export function MarkdownEditor({
           const wholeLines =
             text.includes("\n") ||
             ((s === 0 || v[s - 1] === "\n") && (e === v.length || v[e] === "\n"));
-          drag.current = text.trim() ? { text, wholeLines } : null;
+          drag.current = text.trim()
+            ? {
+                text,
+                wholeLines,
+                before: { v, s, e },
+                hist: { ...hist.current, stack: [...hist.current.stack] },
+              }
+            : null;
         }}
         onDragEnd={() => {
           drag.current = null;

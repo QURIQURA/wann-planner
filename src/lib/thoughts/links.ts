@@ -205,3 +205,11 @@ export function linkLines(block: string, labels: Map<string, string>): string {
     })
     .join("\n");
 }
+
+/** Target of the [[link]] that position `pos` falls inside, or null. */
+export function linkTargetAt(text: string, pos: number): string | null {
+  for (const m of text.matchAll(WIKI_RE)) {
+    if (m.index < pos && pos < m.index + m[0].length) return splitInner(m[1]).target;
+  }
+  return null;
+}
