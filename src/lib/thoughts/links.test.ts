@@ -11,6 +11,7 @@ import {
   toggleCheckboxAtLine,
   linkableTitles,
   linkLines,
+  linkTargetAt,
 } from "./links.ts";
 
 const A = "11111111-1111-4111-8111-111111111111";
@@ -83,4 +84,12 @@ test("lines become links, keeping list markers and skipping links, images and di
     "- [ ] [[Rights]]\n\n# [[New idea]]\n[[New idea]]\n---\n[[Identity]]\n![x](thought-image:a)",
   );
   assert.equal(linkLines("Rights\nOther", new Map([["rights", "Rights"]])), "[[Rights]]\nOther");
+});
+
+test("a position inside a link gives its target, the edges do not", () => {
+  const t = "a [[Rights|r]] b";
+  assert.equal(linkTargetAt(t, 3), "Rights");
+  assert.equal(linkTargetAt(t, 13), "Rights");
+  assert.equal(linkTargetAt(t, 2), null);
+  assert.equal(linkTargetAt(t, 14), null);
 });

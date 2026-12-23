@@ -17,7 +17,12 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { MarkdownEditor } from "./MarkdownEditor";
 import { MarkdownView } from "./MarkdownView";
 import { GoalBoard } from "./GoalBoard";
-import { toEditorText, toStoredText, toggleCheckboxAtLine } from "@/lib/thoughts/links";
+import {
+  extractLinkIds,
+  toEditorText,
+  toStoredText,
+  toggleCheckboxAtLine,
+} from "@/lib/thoughts/links";
 import {
   NOTE_TYPES,
   addNoteTag,
@@ -26,6 +31,7 @@ import {
   createTheme,
   deleteNote,
   ensureTag,
+  fetchNote,
   noteColor,
   removeNoteTag,
   removeNoteTheme,
@@ -145,10 +151,30 @@ export function NoteEditor({ note, full, index, onOpenNote, onDeleted, focusMode
     scheduleSave();
   };
 
-  const createLinkedNote = async (t: string) => {
-    const created = await createNote({ title: t });
+  const createLinkedNote = async (t: string, body = "") => {
+    const stored = toStoredText(body, index.notes, titleMap.current);
+    const created = await createNote({ title: t, content: stored });
     patch((d) => ({ ...d, notes: [toMeta(created), ...d.notes] }));
+    // The note is saved by now; a failed link row is repaired on its next edit.
+    if (stored) await syncInlineLinks(created.id, stored, index.links).catch(() => false);
     return created;
+  };
+
+  const resolveLink = (target: string) => {
+    const [id] = extractLinkIds(toStoredText(`[[${target}]]`, index.notes, titleMap.current));
+    return (id && index.noteById.get(id)) || null;
+  };
+
+  /** Append editor text to another note, reading its latest content first. */
+  const addToNote = async (id: string, body: string) => {
+    const other = await fetchNote(id);
+    if (!other) throw new Error("That note no longer exists");
+    const added = toStoredText(body, index.notes, titleMap.current);
+    const old = other.content.trimEnd();
+    const row = await updateNote(id, { content: old ? `${old}\n\n${added}` : added });
+    qc.setQueryData(noteKey(id), row);
+    patch((d) => ({ ...d, notes: d.notes.map((x) => (x.id === id ? toMeta(row) : x)) }));
+    await syncInlineLinks(id, row.content, index.links).catch(() => false);
   };
 
   /** Read mode: clicking an unresolved [[Title]] creates the note and fixes this note's link. */
@@ -294,11 +320,22 @@ export function NoteEditor({ note, full, index, onOpenNote, onDeleted, focusMode
             currentNoteId={note.id}
             onLinkPicked={(label, id) => titleMap.current.set(label.toLowerCase(), id)}
             onCreateNote={createLinkedNote}
+            onAddToNote={addToNote}
+            resolveLink={resolveLink}
             onUploadImage={(f) => uploadThoughtImage(f, note.id)}
             autoFocus={!content && !!note.title}
           />
         ) : (
-          <div onDoubleClick={() => setMode("edit")}>
+          <div
+            onDoubleClick={() => setMode("edit")}
+            onDragStart={() => {
+              if (window.getSelection()?.isCollapsed) return;
+              toast.info("Press EDIT first to move text or make links", {
+                id: "read-mode-drag",
+                action: { label: "Edit", onClick: () => setMode("edit") },
+              });
+            }}
+          >
             <MarkdownView
               stored={storedPreview}
               noteById={index.noteById}
