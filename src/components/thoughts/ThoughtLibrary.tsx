@@ -7,7 +7,10 @@ import {
   ArrowRight,
   BookMarked,
   Focus,
+  GitFork,
+  Grid2x2,
   Home,
+  Images,
   Inbox,
   Menu,
   Network,
@@ -38,6 +41,7 @@ import {
 } from "./NoteList";
 import { QuickCaptureBox, SectionTitle, TypeDot } from "./bits";
 import { displayTitle } from "@/lib/thoughts/links";
+import { LIBRARY } from "@/lib/thoughts/config";
 import {
   createNote,
   noteKey,
@@ -54,12 +58,30 @@ import {
 export type LibraryView = "inbox" | "all" | "themes" | "graph" | "sources" | "archive";
 
 export interface LibrarySearch {
-  view?: LibraryView;
-  note?: string;
-  theme?: string;
-  source?: string;
-  focus?: string;
+  view?: LibraryView | undefined;
+  note?: string | undefined;
+  theme?: string | undefined;
+  source?: string | undefined;
+  focus?: string | undefined;
+  /** Workspace tool deep link: ?tab=&board=&node= (used by links stored in Planner tasks). */
+  tab?: BoardKind | undefined;
+  board?: string | undefined;
+  node?: string | undefined;
 }
+
+export type BoardKind = "MOOD" | "MIND" | "MATRIX";
+export interface BoardToolProps {
+  kind: BoardKind;
+  boardId: string | null;
+  nodeId: string | null;
+  onSelectBoard: (id: string | null) => void;
+}
+
+const TOOLS: { key: BoardKind; label: string; icon: typeof Inbox }[] = [
+  { key: "MOOD", label: "Moodboard", icon: Images },
+  { key: "MIND", label: "Mindmap", icon: GitFork },
+  { key: "MATRIX", label: "Value Matrix", icon: Grid2x2 },
+];
 
 const NAV: { key: LibraryView; label: string; icon: typeof Inbox }[] = [
   { key: "inbox", label: "Inbox", icon: Inbox },
@@ -82,7 +104,14 @@ function usePersistentFlag(key: string, initial: boolean) {
   return [v, setV] as const;
 }
 
-export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
+export function ThoughtLibrary({
+  search,
+  renderBoards,
+}: {
+  search: LibrarySearch;
+  /** Draws the Moodboard / Mindmap / Value Matrix tool in the centre panel. */
+  renderBoards?: ((p: BoardToolProps) => React.ReactNode) | undefined;
+}) {
   const navigate = useNavigate();
   const isMobile = useIsMobile();
   const { index, isLoading, error } = useThoughtIndex();
@@ -90,6 +119,9 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
   const qc = useQueryClient();
   const view: LibraryView = search.view ?? "inbox";
   const noteId = search.note ?? null;
+  // Old links carry only ?board=, which has always meant a moodboard.
+  const tool: BoardKind | null =
+    renderBoards && !noteId ? (search.tab ?? (search.board ? "MOOD" : null)) : null;
 
   const [leftOpen, setLeftOpen] = usePersistentFlag("thoughts.leftOpen", true);
   const [rightOpen, setRightOpen] = usePersistentFlag("thoughts.rightOpen", true);
@@ -102,7 +134,7 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
   /* ---------- navigation + note history ---------- */
   const go = useCallback(
     (s: LibrarySearch) => {
-      void navigate({ to: "/thoughts", search: s as never });
+      void navigate({ to: LIBRARY.route, search: s as never });
       setMobileLeft(false);
     },
     [navigate],
@@ -184,6 +216,39 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
   const note = noteId && index ? (index.noteById.get(noteId) ?? null) : null;
   const listKind: ListView = view === "inbox" || view === "archive" ? view : "all";
 
+  const board =
+    tool && renderBoards
+      ? renderBoards({
+          kind: tool,
+          boardId: search.board ?? null,
+          nodeId: search.node ?? null,
+          onSelectBoard: (id) => go({ tab: tool, board: id ?? undefined }),
+        })
+      : null;
+
+  // The boards do not depend on the notes, so they stay usable when notes cannot load.
+  if (error && renderBoards) {
+    return (
+      <div className="space-y-3">
+        <p className="border border-border px-3 py-2 text-xs text-muted-foreground">
+          Notes could not load: {error instanceof Error ? error.message : JSON.stringify(error)}
+        </p>
+        <div className="flex gap-1">
+          {TOOLS.map((t) => (
+            <button
+              key={t.key}
+              type="button"
+              onClick={() => go({ tab: t.key })}
+              className={`border border-border px-3 py-1.5 label-caps hover:bg-muted ${tool === t.key ? "bg-muted" : ""}`}
+            >
+              {t.label}
+            </button>
+          ))}
+        </div>
+        {board}
+      </div>
+    );
+  }
   if (error) {
     return (
       <div className="min-h-screen flex items-center justify-center px-4 text-center">
@@ -213,6 +278,9 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
     <LeftPanel
       index={index}
       view={view}
+      tool={tool}
+      tools={renderBoards ? TOOLS : []}
+      onTool={(k) => go({ tab: k })}
       noteId={noteId}
       themeId={search.theme ?? null}
       inboxCount={inboxCount}
@@ -254,7 +322,9 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
   ) : null;
 
   let main: React.ReactNode;
-  if (noteId && !note) {
+  if (board) {
+    main = <div className="p-3">{board}</div>;
+  } else if (noteId && !note) {
     main = (
       <div className="p-8 text-sm text-muted-foreground">
         This note no longer exists.{" "}
@@ -379,12 +449,13 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
   const iconBtn = "border border-border p-2 hover:bg-muted disabled:opacity-30";
   const fullHeightMain =
     !note &&
+    !tool &&
     (view === "graph" ||
       (view === "themes" && !!search.theme) ||
       (view === "sources" && !!search.source));
 
   return (
-    <div className="h-dvh flex flex-col">
+    <div className={LIBRARY.shellClass}>
       <header className="border-b border-border shrink-0">
         <div className="px-3 sm:px-4 py-2 flex items-center gap-2">
           {isMobile ? (
@@ -397,7 +468,7 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
               <Menu size={14} />
             </button>
           ) : (
-            <Link to="/" className={iconBtn} aria-label="Back to Planner">
+            <Link to="/" className={iconBtn} aria-label={`Back to ${LIBRARY.homeLabel}`}>
               <Home size={14} />
             </Link>
           )}
@@ -413,10 +484,16 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
             </button>
           )}
           <div className="min-w-0 flex-1">
-            <p className="label-caps text-muted-foreground leading-none">WANN</p>
+            <p className="label-caps text-muted-foreground leading-none">{LIBRARY.osLabel}</p>
             <h1 className="text-base font-light tracking-tight truncate">
               Thought Library
               {note && <span className="text-muted-foreground"> / {displayTitle(note)}</span>}
+              {tool && (
+                <span className="text-muted-foreground">
+                  {" "}
+                  / {TOOLS.find((t) => t.key === tool)?.label}
+                </span>
+              )}
             </h1>
           </div>
           <button
@@ -456,7 +533,7 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
             <Plus size={14} />
             <span className="label-caps hidden md:inline">Note</span>
           </button>
-          {note && !isMobile && (
+          {(note || tool) && !isMobile && (
             <button
               type="button"
               onClick={() => setFocusMode(!focusMode)}
@@ -519,7 +596,7 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
                   to="/"
                   className="flex items-center gap-2 text-xs label-caps text-muted-foreground"
                 >
-                  <Home size={12} /> Planner
+                  <Home size={12} /> {LIBRARY.homeLabel}
                 </Link>
               </div>
               {leftPanel}
@@ -547,6 +624,9 @@ export function ThoughtLibrary({ search }: { search: LibrarySearch }) {
 function LeftPanel({
   index,
   view,
+  tool,
+  tools,
+  onTool,
   noteId,
   themeId,
   inboxCount,
@@ -560,6 +640,9 @@ function LeftPanel({
 }: {
   index: ThoughtIndex;
   view: LibraryView;
+  tool: BoardKind | null;
+  tools: typeof TOOLS;
+  onTool: (k: BoardKind) => void;
   noteId: string | null;
   themeId: string | null;
   inboxCount: number;
@@ -582,7 +665,7 @@ function LeftPanel({
             key={key}
             type="button"
             onClick={() => onNav(key)}
-            className={`flex w-full items-center gap-2 px-2 py-1.5 text-sm hover:bg-muted ${view === key && !noteId ? "bg-muted" : ""} ${view === key ? "font-normal" : ""}`}
+            className={`flex w-full items-center gap-2 px-2 py-1.5 text-sm hover:bg-muted ${view === key && !noteId && !tool ? "bg-muted" : ""} ${view === key && !tool ? "font-normal" : ""}`}
           >
             <Icon size={14} className="text-muted-foreground" />
             <span className="flex-1 text-left">{label}</span>
@@ -592,6 +675,23 @@ function LeftPanel({
           </button>
         ))}
       </nav>
+
+      {tools.length > 0 && (
+        <section>
+          <SectionTitle>Workspace Tools</SectionTitle>
+          {tools.map(({ key, label, icon: Icon }) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => onTool(key)}
+              className={`flex w-full items-center gap-2 px-2 py-1.5 text-sm hover:bg-muted ${tool === key ? "bg-muted font-normal" : ""}`}
+            >
+              <Icon size={14} className="text-muted-foreground" />
+              <span className="flex-1 text-left">{label}</span>
+            </button>
+          ))}
+        </section>
+      )}
 
       {index.themes.length > 0 && (
         <section>
@@ -706,7 +806,7 @@ function ListBlock({
   onOpen,
   emptyText,
 }: {
-  header?: (total: number) => React.ReactNode;
+  header?: ((total: number) => React.ReactNode) | undefined;
   view: ListView;
   filters: NoteFilters;
   index: ThoughtIndex;

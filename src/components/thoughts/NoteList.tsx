@@ -38,7 +38,7 @@ export const EMPTY_FILTERS: NoteFilters = {
 export function plainText(n: ThoughtNote, index: ThoughtIndex) {
   return n.excerpt
     .replace(WIKI_RE, (_w, inner: string) => {
-      const [t, alias] = inner.split("|");
+      const [t = "", alias] = inner.split("|");
       if (alias) return alias;
       return isUuid(t) ? displayTitle(index.noteById.get(t)) : t;
     })

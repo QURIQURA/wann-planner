@@ -100,7 +100,7 @@ export function toStoredText(
 export function extractLinkIds(stored: string): string[] {
   const out: string[] = [];
   for (const m of stored.matchAll(WIKI_RE)) {
-    const { target } = splitInner(m[1]);
+    const { target } = splitInner(m[1]!);
     if (isUuid(target) && !out.includes(target.toLowerCase())) out.push(target.toLowerCase());
   }
   return out;
@@ -110,7 +110,7 @@ export function extractLinkIds(stored: string): string[] {
 export function extractUnresolved(stored: string): string[] {
   const out: string[] = [];
   for (const m of stored.matchAll(WIKI_RE)) {
-    const { target } = splitInner(m[1]);
+    const { target } = splitInner(m[1]!);
     if (!isUuid(target) && !out.includes(target)) out.push(target);
   }
   return out;
@@ -176,12 +176,12 @@ export function lineToTitle(line: string): { prefix: string; title: string } | n
   if (/\[\[|\]\(|https?:\/\//.test(line) || /^\s*([-*_])(\s*\1){2,}\s*$/.test(line)) return null;
   const m = LINE_PREFIX_RE.exec(line);
   if (!m) return null;
-  const title = m[2]
+  const title = m[2]!
     .replace(/\*\*|`/g, "")
     .replace(/[[\]|]/g, " ")
     .replace(/\s+/g, " ")
     .trim();
-  return title ? { prefix: m[1], title } : null;
+  return title ? { prefix: m[1]!, title } : null;
 }
 
 /** Unique titles (first spelling wins) that `linkLines` would link in this block. */
@@ -209,7 +209,7 @@ export function linkLines(block: string, labels: Map<string, string>): string {
 /** Target of the [[link]] that position `pos` falls inside, or null. */
 export function linkTargetAt(text: string, pos: number): string | null {
   for (const m of text.matchAll(WIKI_RE)) {
-    if (m.index < pos && pos < m.index + m[0].length) return splitInner(m[1]).target;
+    if (m.index < pos && pos < m.index + m[0].length) return splitInner(m[1]!).target;
   }
   return null;
 }

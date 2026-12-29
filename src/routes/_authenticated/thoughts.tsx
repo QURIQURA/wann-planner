@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { DesignBoards } from "@/components/boards/DesignBoards";
 import {
   ThoughtLibrary,
   type LibrarySearch,
@@ -10,7 +11,8 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 /**
  * Thought Library — personal knowledge notes, themes, sources and links
- * (wann-planner Issue #17). Lives under the existing `_authenticated` guard.
+ * (wann-planner Issue #17), with the Moodboard / Mindmap / Value Matrix tools inside it
+ * (docs/CONNECTED_WORKSPACE.md). Lives under the existing `_authenticated` guard.
  */
 export const Route = createFileRoute("/_authenticated/thoughts")({
   validateSearch: (s: Record<string, unknown>): LibrarySearch => ({
@@ -19,6 +21,9 @@ export const Route = createFileRoute("/_authenticated/thoughts")({
     theme: str(s.theme),
     source: str(s.source),
     focus: str(s.focus),
+    board: str(s.board),
+    node: str(s.node),
+    tab: s.tab === "MIND" || s.tab === "MATRIX" || s.tab === "MOOD" ? s.tab : undefined,
   }),
   head: () => ({ meta: [{ title: "Thought Library · WANN" }] }),
   component: ThoughtsPage,
@@ -26,5 +31,7 @@ export const Route = createFileRoute("/_authenticated/thoughts")({
 
 function ThoughtsPage() {
   const search = Route.useSearch();
-  return <ThoughtLibrary search={search} />;
+  return (
+    <ThoughtLibrary search={search} renderBoards={(p) => <DesignBoards key={p.kind} {...p} />} />
+  );
 }

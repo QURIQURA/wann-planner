@@ -221,7 +221,7 @@ export function MarkdownEditor({
     const h = hist.current;
     if (h.idx <= 0) return;
     h.idx -= 1;
-    const snap = h.stack[h.idx];
+    const snap = h.stack[h.idx]!;
     pendingSel.current = [snap.s, snap.e];
     onChange(snap.v);
   };
@@ -229,7 +229,7 @@ export function MarkdownEditor({
     const h = hist.current;
     if (h.idx >= h.stack.length - 1) return;
     h.idx += 1;
-    const snap = h.stack[h.idx];
+    const snap = h.stack[h.idx]!;
     pendingSel.current = [snap.s, snap.e];
     onChange(snap.v);
   };
@@ -271,7 +271,7 @@ export function MarkdownEditor({
     mapLines((l) => {
       const m = /^(#{1,3}) /.exec(l);
       if (!m) return `# ${l}`;
-      if (m[1].length === 3) return l.slice(4);
+      if (m[1]!.length === 3) return l.slice(4);
       return `#${l}`;
     });
   };
@@ -507,8 +507,8 @@ export function MarkdownEditor({
     if (!m) return setAc(null);
     const c = caretCoords(el, pos);
     setAc({
-      query: m[1],
-      start: pos - m[1].length - 2,
+      query: m[1]!,
+      start: pos - m[1]!.length - 2,
       top: el.offsetTop + c.top + 4,
       left: Math.min(c.left, el.clientWidth - 260),
     });
@@ -559,7 +559,7 @@ export function MarkdownEditor({
     } else {
       // Use the text as typed right now: the option list can lag a keystroke behind.
       const el = ta.current!;
-      const live = /\[\[([^[\]\n|]*)$/.exec(el.value.slice(0, el.selectionStart))?.[1].trim();
+      const live = /\[\[([^[\]\n|]*)$/.exec(el.value.slice(0, el.selectionStart))?.[1]?.trim();
       const label = live || o.label;
       try {
         const created = await onCreateNote(label);
@@ -636,15 +636,15 @@ export function MarkdownEditor({
       const m = LIST_RE.exec(line);
       if (!m) return;
       e.preventDefault();
-      if (line.trim() === m[2].trim()) {
+      if (line.trim() === m[2]!.trim()) {
         // empty list item: end the list
         const next = v.slice(0, ls) + v.slice(s);
         apply(next, ls);
         return;
       }
-      let prefix = m[1] + m[2];
+      let prefix = m[1]! + m[2]!;
       if (m[3]) prefix = `${m[1]}${parseInt(m[3], 10) + 1}. `;
-      if (m[2].startsWith("- [")) prefix = `${m[1]}- [ ] `;
+      if (m[2]!.startsWith("- [")) prefix = `${m[1]}- [ ] `;
       insertAtCursor(`\n${prefix}`);
     }
   };
@@ -779,7 +779,7 @@ export function MarkdownEditor({
                   <>
                     <span className="text-muted-foreground">
                       {offer.titles.length === 1
-                        ? `Link “${offer.titles[0].slice(0, 40)}${offer.titles[0].length > 40 ? "…" : ""}”`
+                        ? `Link “${offer.titles[0]!.slice(0, 40)}${offer.titles[0]!.length > 40 ? "…" : ""}”`
                         : `Link ${offer.titles.length} lines`}
                       {newCount > 0 &&
                         ` · creates ${newCount} new ${newCount === 1 ? "note" : "notes"}`}

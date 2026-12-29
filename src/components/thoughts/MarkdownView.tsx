@@ -26,7 +26,7 @@ function urlTransform(url: string) {
   return defaultUrlTransform(url);
 }
 
-function ThoughtImage({ src, alt }: { src: string; alt?: string }) {
+function ThoughtImage({ src, alt }: { src: string; alt?: string | undefined }) {
   const path = src.startsWith(IMAGE_SCHEME) ? src.slice(IMAGE_SCHEME.length) : null;
   const q = useSignedImage(path);
   const url = path ? q.data : src;
@@ -49,7 +49,7 @@ function TaskCheckbox({
   onToggle,
 }: {
   checked: boolean;
-  onToggle?: (line: number) => void;
+  onToggle?: ((line: number) => void) | undefined;
 }) {
   const line = useContext(LineContext);
   return (

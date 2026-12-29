@@ -89,7 +89,7 @@ export function summarizeGoalNote(content: string): GoalSummary {
     const m = raw.match(TASK_RE);
     if (m) {
       seenTask = true;
-      const indent = indentWidth(m[1]);
+      const indent = indentWidth(m[1]!);
       const checked = m[2] !== " ";
       if (baseIndent === -1) baseIndent = indent;
       if (current && indent > baseIndent) {
@@ -98,7 +98,7 @@ export function summarizeGoalNote(content: string): GoalSummary {
         continue;
       }
       if (indent < baseIndent) baseIndent = indent;
-      const { text, how } = splitHow(plain(m[3]));
+      const { text, how } = splitHow(plain(m[3]!));
       current = { text: text || "Untitled goal", how, checked, steps: 0, stepsDone: 0, percent: 0 };
       goals.push(current);
       continue;
