@@ -1,5 +1,8 @@
 {
   // Cloudflare Workers settings for automatic deploys from GitHub.
   // The build (nitro, cloudflare preset) merges this into .output/server/wrangler.json.
-  "name": "wann-planner"
+  "name": "wann-planner",
+  // Needed by `npx wrangler preview`, which Cloudflare Workers Builds runs for PR branches.
+  // Empty = previews inherit the top-level settings. Production `wrangler deploy` ignores it.
+  "previews": {}
 }
