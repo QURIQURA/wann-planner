@@ -1,4 +1,4 @@
--- Workspace links (20261229030000): two-way links, ownership, household rule, board version.
+-- Workspace links (20261229040000): two-way links, ownership, household rule, board version.
 -- Run on a throwaway Postgres 16+ only, from the repository root:
 --   psql "$LOCAL_DB" -v ON_ERROR_STOP=1 -f supabase/tests/workspace_links_scratch_test.sql
 do $$ begin
@@ -28,8 +28,8 @@ insert into household_members values ('00000000-0000-0000-0000-0000000000a1'), (
 
 \ir ../migrations/20261206030000_thought_library.sql
 \ir ../migrations/20261229020000_design_boards.sql
-\ir ../migrations/20261229030000_workspace_links.sql
-\ir ../migrations/20261229030000_workspace_links.sql
+\ir ../migrations/20261229040000_workspace_links.sql
+\ir ../migrations/20261229040000_workspace_links.sql
 \set A '00000000-0000-0000-0000-0000000000a1'
 \set B '00000000-0000-0000-0000-0000000000b2'
 create or replace function pg_temp.ok(c boolean, m text) returns void language plpgsql as
