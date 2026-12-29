@@ -1,0 +1,5 @@
+{
+  // Cloudflare Workers settings for automatic deploys from GitHub.
+  // The build (nitro, cloudflare preset) merges this into .output/server/wrangler.json.
+  "name": "wann-planner"
+}
