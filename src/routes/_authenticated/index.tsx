@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Settings as SettingsIcon, LogOut, BookOpen, LineChart, CalendarDays, LayoutGrid, Target, Baby, Lightbulb } from "lucide-react";
 
 import { isDPlusEvent, dPlusLabel, formatLocalDate, parseLocalDate } from "@/lib/wann-data";
@@ -17,8 +17,10 @@ export const Route = createFileRoute("/_authenticated/")({
   component: Dashboard,
   // Lets the Month view (and anything else) deep-link into a specific day,
   // e.g. navigating here with `search={{ date: "2026-08-17" }}`.
-  validateSearch: (search: Record<string, unknown>): { date?: string } => ({
+  validateSearch: (search: Record<string, unknown>): { date?: string; task?: string } => ({
     date: typeof search.date === "string" ? search.date : undefined,
+    // Opens this task in the edit form (used by the Thought Library graph and PILOT).
+    task: typeof search.task === "string" ? search.task : undefined,
   }),
 });
 
@@ -36,7 +38,7 @@ export const Route = createFileRoute("/_authenticated/")({
  */
 function Dashboard() {
   const { user } = Route.useRouteContext() as { user: { id: string; email?: string } };
-  const { date: dateParam } = Route.useSearch();
+  const { date: dateParam, task: taskParam } = Route.useSearch();
   const [settingsOpen, setSettingsOpen] = useState(false);
 
   const {
@@ -68,6 +70,23 @@ function Dashboard() {
   // The Projects list lives right on the Dashboard again (below), so a
   // Timeline project-item tap scrolls to it in place instead of navigating away.
   const openProject = (projectId: string) => scrollToId(`mt-${projectId}`);
+
+  const openedTask = useRef<string | null>(null);
+  const linkedTask = taskParam && settings ? tasksQ.data?.find((t) => t.id === taskParam) : undefined;
+  useEffect(() => {
+    if (!linkedTask || openedTask.current === linkedTask.id) return;
+    openedTask.current = linkedTask.id;
+    widgetCtx.taskActions.onEditTask(linkedTask);
+    const t = setTimeout(
+      () =>
+        document
+          .getElementById("section-tasks")
+          ?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      300,
+    );
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [linkedTask]);
 
   const renderSection = (id: DashboardSectionId) => {
     switch (id) {
@@ -284,7 +303,7 @@ function Dashboard() {
             fine at it too. */}
         <div className="max-w-[1800px] mx-auto space-y-4">
           {orderedDashboardSections(settings.dashboard_order).map((id) => (
-            <div key={id}>{renderSection(id)}</div>
+            <div key={id} id={`section-${id}`}>{renderSection(id)}</div>
           ))}
         </div>
       </main>
