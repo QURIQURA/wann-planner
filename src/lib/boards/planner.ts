@@ -17,6 +17,9 @@ export interface PlannerTaskRef {
   project_name: string | null;
 }
 
+/** Where a Planner task opens. Same app, so this is a path. */
+export const plannerTaskHref = (id: string) => `/?task=${encodeURIComponent(id)}`;
+
 const COLS = "id, title, completed, due_date, multiple_task_id";
 interface Row {
   id: string;

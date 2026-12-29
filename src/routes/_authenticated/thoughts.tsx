@@ -1,12 +1,12 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DesignBoards } from "@/components/boards/DesignBoards";
 import {
+  LIBRARY_VIEWS,
   ThoughtLibrary,
   type LibrarySearch,
   type LibraryView,
 } from "@/components/thoughts/ThoughtLibrary";
 
-const VIEWS: LibraryView[] = ["inbox", "all", "themes", "graph", "sources", "archive"];
 const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
 
 /**
@@ -16,7 +16,7 @@ const str = (v: unknown) => (typeof v === "string" && v ? v : undefined);
  */
 export const Route = createFileRoute("/_authenticated/thoughts")({
   validateSearch: (s: Record<string, unknown>): LibrarySearch => ({
-    view: VIEWS.includes(s.view as LibraryView) ? (s.view as LibraryView) : undefined,
+    view: LIBRARY_VIEWS.includes(s.view as LibraryView) ? (s.view as LibraryView) : undefined,
     note: str(s.note),
     theme: str(s.theme),
     source: str(s.source),
