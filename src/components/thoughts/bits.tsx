@@ -61,7 +61,7 @@ export function NotePicker({
 
   const pick = async (idx: number) => {
     if (idx < list.length) {
-      onPick(list[idx].n);
+      onPick(list[idx]!.n);
     } else if (canCreate && onCreate) {
       await onCreate(q.trim());
     }

@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useMemo } from "react";
 import { supabase } from "@/integrations/supabase/client";
 import type { Database } from "@/integrations/supabase/types";
-import { compressToWebp } from "@/lib/wann-extra";
+import { compressToWebp } from "./image";
 import { extractLinkIds } from "./links";
 
 type Tables = Database["public"]["Tables"];
@@ -285,7 +285,7 @@ export async function listNoteIds(p: ListParams, offset: number) {
   });
   if (error) throw error;
   const rows = data ?? [];
-  return { ids: rows.map((r) => r.id), total: rows.length ? Number(rows[0].total) : 0, offset };
+  return { ids: rows.map((r) => r.id), total: rows.length ? Number(rows[0]!.total) : 0, offset };
 }
 
 export async function markOpened(id: string) {

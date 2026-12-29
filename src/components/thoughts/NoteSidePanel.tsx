@@ -203,7 +203,7 @@ function LinkRow({
   incoming?: boolean;
   editable?: boolean;
   /** Full text of the linking note, for the backlink context line. */
-  sourceContent?: string;
+  sourceContent?: string | undefined;
 }) {
   const refresh = useRefreshThoughts();
   const [open, setOpen] = useState(false);

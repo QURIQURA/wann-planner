@@ -334,6 +334,110 @@ export type Database = {
         }
         Relationships: []
       }
+      design_moodboard_items: {
+        Row: {
+          board_id: string
+          color: string | null
+          color2: string | null
+          content: string | null
+          created_at: string
+          height: number
+          id: string
+          image_url: string | null
+          kind: string
+          pattern: string
+          rotation: number
+          shape: string
+          updated_at: string
+          user_id: string
+          width: number
+          x: number
+          y: number
+          z_index: number
+        }
+        Insert: {
+          board_id: string
+          color?: string | null
+          color2?: string | null
+          content?: string | null
+          created_at?: string
+          height?: number
+          id?: string
+          image_url?: string | null
+          kind?: string
+          pattern?: string
+          rotation?: number
+          shape?: string
+          updated_at?: string
+          user_id?: string
+          width?: number
+          x?: number
+          y?: number
+          z_index?: number
+        }
+        Update: {
+          board_id?: string
+          color?: string | null
+          color2?: string | null
+          content?: string | null
+          created_at?: string
+          height?: number
+          id?: string
+          image_url?: string | null
+          kind?: string
+          pattern?: string
+          rotation?: number
+          shape?: string
+          updated_at?: string
+          user_id?: string
+          width?: number
+          x?: number
+          y?: number
+          z_index?: number
+        }
+        Relationships: [
+          {
+            foreignKeyName: "design_moodboard_items_board_id_fkey"
+            columns: ["board_id"]
+            isOneToOne: false
+            referencedRelation: "design_moodboards"
+            referencedColumns: ["id"]
+          },
+        ]
+      }
+      design_moodboards: {
+        Row: {
+          created_at: string
+          id: string
+          kind: string
+          matrix: Json
+          mindmap: Json
+          title: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          id?: string
+          kind?: string
+          matrix?: Json
+          mindmap?: Json
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          id?: string
+          kind?: string
+          matrix?: Json
+          mindmap?: Json
+          title?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
       finance_business_inputs: {
         Row: {
           airbnbs: Json
