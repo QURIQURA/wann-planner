@@ -12,6 +12,8 @@ import {
   type Task,
 } from "@/lib/wann-data";
 import { resolveEventColor } from "@/lib/wann-events";
+import { useChildcareSync } from "@/lib/use-childcare-sync";
+import { CareShiftChips } from "./CareShiftChips";
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -22,7 +24,7 @@ const DOW = ["S", "M", "T", "W", "T", "F", "S"];
  * Timeline on the Dashboard. It is controlled by the Dashboard's shared anchor
  * date (the same one the Shopping List and Timeline follow), so its
  * prev/Today/next buttons move every anchored widget together. Each day's cell
- * lists every item (no truncation) and grows taller as a day fills up —
+ * leads with childcare and Hyatt shifts, then lists every item (no truncation) and grows taller as a day fills up —
  * since all 7 cells share one CSS grid row, the whole row grows together to
  * match the busiest day.
  */
@@ -46,6 +48,7 @@ export function WeeklyView({
   onAnchorChange: (date: string) => void;
 }) {
   const today = todayLocalStr();
+  const care = useChildcareSync();
   const weekStart = startOfWeek(anchorKey);
 
   const catById: Record<string, Category> = {};
@@ -88,6 +91,12 @@ export function WeeklyView({
         </div>
       </div>
 
+      {care.error && (
+        <p role="alert" className="text-xs text-red-600 mb-2">
+          Childcare / Hyatt: {care.error}
+        </p>
+      )}
+
       <div className="grid grid-cols-7 gap-1">
         {DOW.map((d, i) => (
           <div key={`h${i}`} className="label-caps text-center text-muted-foreground py-1">
@@ -117,7 +126,7 @@ export function WeeklyView({
             <button
               key={dateStr}
               onClick={() => onAnchorChange(dateStr)}
-              className={`relative min-h-[6rem] border p-1 text-left hover:bg-muted flex flex-col ${
+              className={`relative min-w-0 min-h-[6rem] border p-1 text-left hover:bg-muted flex flex-col ${
                 isToday ? "border-foreground border-2" : "border-border"
               }`}
             >
@@ -125,6 +134,7 @@ export function WeeklyView({
                 {Number(dateStr.slice(-2))}
               </span>
               <div className="mt-1 flex flex-col gap-0.5">
+                <CareShiftChips date={dateStr} care={care} />
                 {items.map((it) => (
                   <span
                     key={it.key}
