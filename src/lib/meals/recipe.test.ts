@@ -2,6 +2,7 @@ import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
   addDays,
+  amountLabel,
   findHelloFreshUrl,
   isHelloFreshUrl,
   matchSteps,
@@ -101,6 +102,14 @@ test("reads a HelloFresh page: order, titles, amounts for 2, pantry", () => {
   assert.deepEqual([by["Jasmine rice"].steps, by["Jasmine rice"].prep], [[0], "rice"]);
   assert.equal(by["Potato"].prep, "starch");
   assert.equal(by["Olive oil"].pantry, true);
+});
+
+test("keeps amounts written as text", () => {
+  const amounts = ["1¼", "½", null, 0].map((amount) => {
+    const y = [{ yields: 2, ingredients: [{ id: "b", amount, unit: "cup" }] }];
+    return amountLabel(parseRecipeHtml(page({ ...recipe, yields: y }, ld))!.ingredients[0]);
+  });
+  assert.deepEqual(amounts, ["1¼ cup", "0.5 cup", "", ""]);
 });
 
 test("falls back to the public recipe data when the page data changes", () => {

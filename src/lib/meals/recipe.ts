@@ -131,7 +131,7 @@ export function parseIngredientLine(
 }
 
 export function amountLabel(i: Pick<RecipeIngredient, "quantity" | "unit">): string {
-  if (i.quantity == null) return "";
+  if (i.quantity == null) return i.unit;
   const q = Math.round(i.quantity * 100) / 100;
   return i.unit && !/^units?$/.test(i.unit) ? `${q} ${i.unit}` : `${q}`;
 }
@@ -272,6 +272,16 @@ function findDeep(v: unknown, ok: (o: Json) => boolean, depth = 0): Json | null 
   return null;
 }
 
+/** Amounts are mostly numbers, sometimes text such as "1¼": keep that text with the unit rather than lose it. */
+function pageAmount(amount: unknown, unit: string): Pick<RecipeIngredient, "quantity" | "unit"> {
+  const n = typeof amount === "string" ? (FRACTIONS[amount.trim()] ?? Number(amount)) : amount;
+  if (typeof n === "number" && n > 0) return { quantity: n, unit };
+  return {
+    quantity: null,
+    unit: typeof amount === "string" && n !== 0 ? `${amount.trim()} ${unit}`.trim() : "",
+  };
+}
+
 /** Null when the page is not a recipe page. */
 export function parseRecipeHtml(html: string, servings = 2): ParsedRecipe | null {
   const ld = findDeep(scripts(html, /application\/ld\+json/i), (o) =>
@@ -316,8 +326,7 @@ export function parseRecipeHtml(html: string, servings = 2): ParsedRecipe | null
       return [
         {
           name: htmlToText(str(i.name)),
-          quantity: typeof y.amount === "number" && y.amount > 0 ? y.amount : null,
-          unit: str(y.unit),
+          ...pageAmount(y.amount, str(y.unit)),
           pantry: i.shipped === false,
         },
       ];

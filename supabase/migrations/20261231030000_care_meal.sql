@@ -15,7 +15,7 @@ create table if not exists public.croijang_meal_prep_items (
   ingredient text,
   for_date date,
   done boolean not null default false,
-  freeze boolean not null default false,
+  "freeze" boolean not null default false,
   sort_order integer not null default 0,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now()

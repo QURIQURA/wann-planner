@@ -19,7 +19,6 @@ import { Route as AuthenticatedMonthRouteImport } from './routes/_authenticated/
 import { Route as AuthenticatedPatternsRouteImport } from './routes/_authenticated/patterns'
 import { Route as AuthenticatedThoughtsRouteImport } from './routes/_authenticated/thoughts'
 import { Route as AuthenticatedWidgetsRouteImport } from './routes/_authenticated/widgets'
-import { Route as ApiHfProbeRouteImport } from './routes/api/hf-probe'
 
 const AuthenticatedRouteRoute = AuthenticatedRouteRouteImport.update({
   id: '/_authenticated',
@@ -70,11 +69,6 @@ const AuthenticatedWidgetsRoute = AuthenticatedWidgetsRouteImport.update({
   path: '/widgets',
   getParentRoute: () => AuthenticatedRouteRoute,
 } as any)
-const ApiHfProbeRoute = ApiHfProbeRouteImport.update({
-  id: '/api/hf-probe',
-  path: '/api/hf-probe',
-  getParentRoute: () => rootRouteImport,
-} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof AuthenticatedIndexRoute
@@ -86,7 +80,6 @@ export interface FileRoutesByFullPath {
   '/patterns': typeof AuthenticatedPatternsRoute
   '/thoughts': typeof AuthenticatedThoughtsRoute
   '/widgets': typeof AuthenticatedWidgetsRoute
-  '/api/hf-probe': typeof ApiHfProbeRoute
 }
 export interface FileRoutesByTo {
   '/auth': typeof AuthRoute
@@ -97,7 +90,6 @@ export interface FileRoutesByTo {
   '/patterns': typeof AuthenticatedPatternsRoute
   '/thoughts': typeof AuthenticatedThoughtsRoute
   '/widgets': typeof AuthenticatedWidgetsRoute
-  '/api/hf-probe': typeof ApiHfProbeRoute
   '/': typeof AuthenticatedIndexRoute
 }
 export interface FileRoutesById {
@@ -111,7 +103,6 @@ export interface FileRoutesById {
   '/_authenticated/patterns': typeof AuthenticatedPatternsRoute
   '/_authenticated/thoughts': typeof AuthenticatedThoughtsRoute
   '/_authenticated/widgets': typeof AuthenticatedWidgetsRoute
-  '/api/hf-probe': typeof ApiHfProbeRoute
   '/_authenticated/': typeof AuthenticatedIndexRoute
 }
 export interface FileRouteTypes {
@@ -126,7 +117,6 @@ export interface FileRouteTypes {
     | '/patterns'
     | '/thoughts'
     | '/widgets'
-    | '/api/hf-probe'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/auth'
@@ -137,7 +127,6 @@ export interface FileRouteTypes {
     | '/patterns'
     | '/thoughts'
     | '/widgets'
-    | '/api/hf-probe'
     | '/'
   id:
     | '__root__'
@@ -150,14 +139,12 @@ export interface FileRouteTypes {
     | '/_authenticated/patterns'
     | '/_authenticated/thoughts'
     | '/_authenticated/widgets'
-    | '/api/hf-probe'
     | '/_authenticated/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   AuthenticatedRouteRoute: typeof AuthenticatedRouteRouteWithChildren
   AuthRoute: typeof AuthRoute
-  ApiHfProbeRoute: typeof ApiHfProbeRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -232,13 +219,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthenticatedWidgetsRouteImport
       parentRoute: typeof AuthenticatedRouteRoute
     }
-    '/api/hf-probe': {
-      id: '/api/hf-probe'
-      path: '/api/hf-probe'
-      fullPath: '/api/hf-probe'
-      preLoaderRoute: typeof ApiHfProbeRouteImport
-      parentRoute: typeof rootRouteImport
-    }
   }
 }
 
@@ -270,7 +250,6 @@ const AuthenticatedRouteRouteWithChildren =
 const rootRouteChildren: RootRouteChildren = {
   AuthenticatedRouteRoute: AuthenticatedRouteRouteWithChildren,
   AuthRoute: AuthRoute,
-  ApiHfProbeRoute: ApiHfProbeRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
