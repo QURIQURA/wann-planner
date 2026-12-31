@@ -20,19 +20,10 @@ import {
 } from "@/lib/wann-data";
 import { resolveEventColor } from "@/lib/wann-events";
 import { useChildcareSync } from "@/lib/use-childcare-sync";
-import { carerName } from "@/lib/carer-names";
-import { shiftsOnDate, type CareCarer } from "@/lib/hyatt-shifts";
-import { careOnDate, layoutWeekBars, shortHourRange, type SpanItem } from "@/lib/month-schedule";
+import { layoutWeekBars, type SpanItem } from "@/lib/month-schedule";
+import { CareShiftChips } from "@/components/wann/CareShiftChips";
 import { SHOPPING_TYPES } from "@/components/wann/TaskForm";
 
-/** Same colours as the Daily timeline. */
-const CARE_COLORS: Record<Exclude<CareCarer, "Unassigned">, string> = {
-  Youn: "#E9B46A",
-  Lach: "#79ACD0",
-  Childcare: "#A6B99A",
-  Shared: "#C9B4D9",
-};
-const HYATT_COLOR = "#3070C7";
 const BAR_H = 16;
 
 export const Route = createFileRoute("/_authenticated/month")({
@@ -193,26 +184,6 @@ function MonthPage() {
                 const date = formatLocalDate(d);
                 if (d.getMonth() !== month0) return <div key={date} />;
                 const isToday = date === today;
-                const shifts = care.ready
-                  ? shiftsOnDate(date, care.workWeeklyOn(date), care.workOverrides)
-                  : [];
-                const careSlots = care.ready
-                  ? careOnDate(date, care.weeklyOn(date), care.overrides, shifts)
-                  : [];
-                const schedule = [
-                  ...careSlots.map((c) => ({
-                    key: `care-${c.start}`,
-                    label: `${carerName(c.carer, care.carerNames)} ${shortHourRange(c.start, c.end)}`,
-                    background: CARE_COLORS[c.carer as Exclude<CareCarer, "Unassigned">],
-                    className: "text-slate-800",
-                  })),
-                  ...shifts.map((s) => ({
-                    key: `hyatt-${s.start}`,
-                    label: `Hyatt ${shortHourRange(s.start, s.end)}`,
-                    background: HYATT_COLOR,
-                    className: "text-white",
-                  })),
-                ];
                 const items: Array<{
                   key: string;
                   label: string;
@@ -260,16 +231,7 @@ function MonthPage() {
                     {/* room for the bars drawn over this week row */}
                     <div className="flex-shrink-0" style={{ height: lanes * BAR_H }} />
                     <div className="mt-1 flex flex-col gap-0.5">
-                      {schedule.map((it) => (
-                        <span
-                          key={it.key}
-                          title={it.label}
-                          className={`text-[9px] px-1 leading-tight break-words sm:truncate ${it.className}`}
-                          style={{ background: it.background }}
-                        >
-                          {it.label}
-                        </span>
-                      ))}
+                      <CareShiftChips date={date} care={care} />
                       {items.map((it) => (
                         <span
                           key={it.key}
