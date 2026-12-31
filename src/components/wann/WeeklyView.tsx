@@ -14,6 +14,8 @@ import {
 import { resolveEventColor } from "@/lib/wann-events";
 import { useChildcareSync } from "@/lib/use-childcare-sync";
 import { CareShiftChips } from "./CareShiftChips";
+import { useMeals } from "@/lib/meals/use-meals";
+import { MealChips } from "@/components/meals/MealChips";
 
 const DOW = ["S", "M", "T", "W", "T", "F", "S"];
 
@@ -24,7 +26,7 @@ const DOW = ["S", "M", "T", "W", "T", "F", "S"];
  * Timeline on the Dashboard. It is controlled by the Dashboard's shared anchor
  * date (the same one the Shopping List and Timeline follow), so its
  * prev/Today/next buttons move every anchored widget together. Each day's cell
- * leads with childcare and Hyatt shifts, then lists every item (no truncation) and grows taller as a day fills up —
+ * leads with childcare, Hyatt shifts and family menus, then lists every item (no truncation) and grows taller as a day fills up —
  * since all 7 cells share one CSS grid row, the whole row grows together to
  * match the busiest day.
  */
@@ -50,6 +52,7 @@ export function WeeklyView({
   const today = todayLocalStr();
   const care = useChildcareSync();
   const weekStart = startOfWeek(anchorKey);
+  const meals = useMeals(weekStart, shiftDate(weekStart, 6));
 
   const catById: Record<string, Category> = {};
   for (const c of categories) catById[c.id] = c;
@@ -91,6 +94,11 @@ export function WeeklyView({
         </div>
       </div>
 
+      {meals.error && (
+        <p role="alert" className="text-xs text-red-600 mb-2">
+          Meals: {meals.error.message}
+        </p>
+      )}
       {care.error && (
         <p role="alert" className="text-xs text-red-600 mb-2">
           Childcare / Hyatt: {care.error}
@@ -135,6 +143,7 @@ export function WeeklyView({
               </span>
               <div className="mt-1 flex flex-col gap-0.5">
                 <CareShiftChips date={dateStr} care={care} />
+                <MealChips date={dateStr} meals={meals.data ?? []} />
                 {items.map((it) => (
                   <span
                     key={it.key}
