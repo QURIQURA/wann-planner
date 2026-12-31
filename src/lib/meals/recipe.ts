@@ -300,3 +300,5 @@ export const mondayIndex = (d: string) => (utc(d).getUTCDay() + 6) % 7;
 export const mondayOf = (d: string) => addDays(d, -mondayIndex(d));
 /** Weekdays plan dinner only; Saturday and Sunday add breakfast and lunch. */
 export const slotsFor = (d: string): MealSlot[] => (mondayIndex(d) >= 5 ? ["breakfast", "lunch", "dinner"] : ["dinner"]);
+/** "4 Jan" */
+export const shortDate = (d: string) => utc(d).toLocaleDateString("en-AU", { day: "numeric", month: "short", timeZone: "UTC" });

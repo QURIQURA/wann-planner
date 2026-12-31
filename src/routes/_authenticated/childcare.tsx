@@ -1,12 +1,39 @@
-import { createFileRoute } from '@tanstack/react-router';
+import { createFileRoute, Link } from '@tanstack/react-router';
+import { ArrowLeft } from 'lucide-react';
 import { useState } from 'react';
 import { useChildcareSync } from '@/lib/use-childcare-sync';
 import { effectiveCareSlots, hourShiftAt, setHourShift, type HourShift, type WorkBlock } from '@/lib/hyatt-shifts';
 import { periodAnchorDate, splitPastPeriods, versionEndDate, versionIndexForDate } from '@/lib/childcare-routine';
 import { todayLocalStr } from '@/lib/wann-data';
 import { carerName, defaultCarerNames, editableCarers, MAX_CARER_NAME, type CarerNames } from '@/lib/carer-names';
+import { MealPlanner } from '@/components/meals/MealPlanner';
+import { mondayOf } from '@/lib/meals/recipe';
+import { isIsoDate } from '@/lib/childcare-routine';
 
-export const Route = createFileRoute('/_authenticated/childcare')({ component: ChildcareSchedule });
+export const Route = createFileRoute('/_authenticated/childcare')({
+ component: CareMealPage,
+ validateSearch: (s: Record<string, unknown>): { tab?: 'meal'; week?: string } => ({
+  tab: s.tab === 'meal' ? 'meal' : undefined,
+  week: isIsoDate(s.week) ? mondayOf(s.week) : undefined,
+ }),
+ head: () => ({ meta: [{ title: 'Care & Meal · WANN Weekly OS' }] }),
+});
+/** Care & Meal (Issue #62): the weekly care routine and the family's dated menus, one tab each. */
+function CareMealPage(){
+ const {tab,week}=Route.useSearch();
+ const navigate=Route.useNavigate();
+ return <main className="mx-auto max-w-7xl p-4 md:p-8 space-y-5">
+  <header className="flex flex-wrap items-center gap-x-4 gap-y-2">
+   <Link to="/" aria-label="Back to Dashboard" className="border border-border p-2 hover:bg-muted"><ArrowLeft size={14}/></Link>
+   <h1 className="text-2xl font-semibold">Care &amp; Meal</h1>
+   <nav aria-label="Care or Meal" className="flex border border-foreground text-sm">
+    <Link to="/childcare" search={{}} aria-current={tab?undefined:'page'} className={`px-4 py-1 ${tab?'':'bg-foreground text-background'}`}>Care</Link>
+    <Link to="/childcare" search={{tab:'meal'}} aria-current={tab?'page':undefined} className={`px-4 py-1 ${tab?'bg-foreground text-background':''}`}>Meal</Link>
+   </nav>
+  </header>
+  {tab==='meal'?<MealPlanner key={week} monday={week??mondayOf(todayLocalStr())} onMondayChange={w=>void navigate({search:{tab:'meal',week:w}})}/>:<ChildcareSchedule/>}
+ </main>
+}
 type Carer = 'Youn' | 'Lach' | 'Childcare' | 'Shared' | 'Unassigned';
 type Block = { day: number; start: number; end: number; carer: Carer };
 const days = ['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'];
@@ -81,9 +108,9 @@ function ChildcareSchedule(){
  const update=(index:number,patch:Partial<Block>)=>setBlocks(prev=>prev.map((b,i)=>i===index?{...b,...patch}:b));
  const add=(day:number)=>setBlocks(prev=>[...prev,{day,start:8,end:12,carer:'Unassigned'}]);
  const totals=(person:'Youn'|'Lach')=>days.reduce((sum,_,day)=>{const intervals=blocks.filter(b=>b.day===day&&b.carer!==person&&b.carer!=='Shared'&&b.carer!=='Unassigned').map(b=>[b.start,b.end]);const hours=new Set<number>();intervals.forEach(([s,e])=>{for(let h=s;h<e;h++)hours.add(h)});return sum+hours.size},0);
- return <main className="mx-auto max-w-6xl p-4 md:p-8 space-y-5">
+ return <div className="max-w-6xl space-y-5">
  {!ready&&<p className="text-sm">Loading synced childcare schedule…</p>}{error&&<p role="alert" className="text-sm text-red-600">Sync error: {error}</p>}
- <header><h1 className="text-2xl font-semibold">Weekly childcare schedule</h1><p className="text-sm text-muted-foreground">Sunday–Saturday · edit each coloured block's carer and time. Changes sync to your Supabase account.</p></header>
+ <p className="text-sm text-muted-foreground">Sunday–Saturday · edit each coloured block's carer and time. Changes sync to your Supabase account.</p>
  <section className="border rounded-lg p-3 space-y-2" aria-label="Routine periods">
   <div className="flex flex-wrap gap-2 items-center text-sm"><span className="text-xs text-muted-foreground w-12">Care</span>
    {(()=>{const {visible,past}=splitPastPeriods(today,weeklyVersions,selIdx);return <>{past.length>0&&<select aria-label="Past care routines" className="border rounded-full px-2 py-1 text-xs bg-background text-muted-foreground" value="" onChange={e=>pickCare(Number(e.target.value))}><option value="" disabled>Past ({past.length})</option>{past.map(idx=><option key={idx} value={idx}>{routineLabel(idx)}</option>)}</select>}{visible.map(idx=><button type="button" key={idx} onClick={()=>pickCare(idx)} className={`rounded-full border px-3 py-1 text-xs ${idx===selIdx?'bg-foreground text-background':''}`}>{routineLabel(idx)}{idx===todayIdx?' · now':''}</button>)}</>})()}
@@ -114,5 +141,5 @@ function ChildcareSchedule(){
  <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3">{days.map((d,day)=><section key={d} className="border rounded-lg p-3 space-y-2"><div className="flex justify-between items-center"><strong>{d}</strong><button className="text-xs underline" onClick={()=>add(day)}>+ Add block</button></div>{blocks.map((b,i)=>b.day===day?<div key={i} className="flex flex-wrap items-center gap-1 rounded p-2" style={{background:colours[b.carer]+'55'}}><select aria-label="Carer" className="bg-background border rounded p-1 text-xs" value={b.carer} onChange={e=>update(i,{carer:e.target.value as Carer})}>{(Object.keys(colours) as Carer[]).map(c=><option key={c} value={c}>{name(c)}</option>)}</select><input aria-label="Start hour" className="w-14 bg-background border rounded p-1 text-xs" type="number" min="0" max="23.5" step="0.5" value={b.start} onChange={e=>update(i,{start:Number(e.target.value)})}/><span>–</span><input aria-label="End hour" className="w-14 bg-background border rounded p-1 text-xs" type="number" min="0.5" max="24" step="0.5" value={b.end} onChange={e=>update(i,{end:Number(e.target.value)})}/><button aria-label="Remove block" className="ml-auto text-xs" onClick={()=>setBlocks(prev=>prev.filter((_,j)=>j!==i))}>×</button></div>:null)}</section>)}</div>
  <p className="text-sm text-muted-foreground">Unassigned and Shared hours are excluded from available-work totals. Childcare is provisionally 10:00–16:00 Thursday and Friday; Wednesday can be changed to childcare when needed.</p>
  <button className="text-sm underline" onClick={()=>setBlocks(defaults)}>Reset to original schedule</button>
- </main>
+ </div>
 }

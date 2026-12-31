@@ -213,10 +213,10 @@ function Dashboard() {
             <Link
               to="/childcare"
               className="border border-border p-2 hover:bg-muted flex items-center gap-1"
-              aria-label="Childcare schedule"
+              aria-label="Care & Meal"
             >
               <Baby size={14} />
-              <span className="label-caps hidden sm:inline">Childcare</span>
+              <span className="label-caps hidden sm:inline">Care &amp; Meal</span>
             </Link>
             <Link
               to="/month"
