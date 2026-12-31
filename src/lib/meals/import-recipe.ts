@@ -5,7 +5,8 @@ import { fetchHelloFreshRecipe } from "./fetch-recipe";
 /** Reads a HelloFresh recipe page on the server, for signed-in users only (Issue #62). */
 export const importRecipe = createServerFn({ method: "POST" })
   .inputValidator((data: { url: string }) => {
-    if (typeof data?.url !== "string" || data.url.length > 500) throw new Error("링크를 확인해 주세요.");
+    if (typeof data?.url !== "string" || data.url.length > 500)
+      throw new Error("링크를 확인해 주세요.");
     return { url: data.url };
   })
   .handler(async ({ data }) => {
